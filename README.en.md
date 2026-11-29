@@ -12,6 +12,8 @@ Tap the four-square **Start** icon at the top left. Choose Terminal, Midnight Co
 
 Open windows appear to the right of Start. Tap a title to switch to that window. A ↓ marks a minimized window. If the titles span multiple pages, tap the page counter on the right.
 
+Tap the text area in a terminal to show the on-screen keyboard. Tap the text area again to hide it.
+
 ## Hardware tested
 
 | Component | Observed on this unit |

@@ -1,0 +1,59 @@
+--- a/clients/window.h
++++ b/clients/window.h
+@@ -409,6 +409,9 @@
+ void
+ window_schedule_redraw(struct window *window);
+ void
++window_unmap(struct window *window);
++
++void
+ window_schedule_resize(struct window *window, int width, int height);
+ 
+ int
+--- a/clients/window.c
++++ b/clients/window.c
+@@ -4372,6 +4372,20 @@
+ 	}
+ }
+ 
++/* An unmapped surface cannot deliver the frame that normally releases
++ * resize throttling. Drop its old callback before scheduling a remap. */
++void
++window_unmap(struct window *window)
++{
++	struct surface *surface = window->main_surface;
++	if (surface->frame_cb) {
++		wl_callback_destroy(surface->frame_cb);
++		surface->frame_cb = NULL;
++	}
++	wl_surface_attach(surface->surface, NULL, 0, 0);
++	wl_surface_commit(surface->surface);
++}
++
+ void
+ window_schedule_resize(struct window *window, int width, int height)
+ {
+--- a/clients/keyboard.c
++++ b/clients/keyboard.c
+@@ -553,6 +553,10 @@
+ {
+ 	const char *label = NULL;
+ 
++	/* Touch release can follow deactivation of the input method. */
++	if (!keyboard->keyboard->context)
++		return;
++
+ 	switch(keyboard->state) {
+ 	case KEYBOARD_STATE_DEFAULT :
+ 		label = key->label;
+@@ -1011,9 +1015,7 @@
+ 	output_get_allocation(output, &area);
+ 	if (keyboard->output_width && keyboard->output_width != area.width) {
+ 		/* The input panel is anchored at the bottom when it is mapped. */
+-		struct wl_surface *surface = window_get_wl_surface(keyboard->keyboard->window);
+-		wl_surface_attach(surface, NULL, 0, 0);
+-		wl_surface_commit(surface);
++		window_unmap(keyboard->keyboard->window);
+ 	}
+ 	keyboard->output_width = area.width;
+ 	resize_keyboard(keyboard);
