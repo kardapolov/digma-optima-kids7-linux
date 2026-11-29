@@ -6,6 +6,8 @@ The TS7203RW with board YK86VW-3126C-V1.0 and an RK3126C cold-boots from microSD
 
 ![Weston desktop on the tablet](docs/desktop.png)
 
+Tap **Окна** (Windows) on the top panel, then tap a title to return to that session. A ↓ marks a minimized window. When there are more titles than fit on the panel, tap the page counter to see the next page.
+
 ## Hardware tested
 
 | Component | Observed on this unit |

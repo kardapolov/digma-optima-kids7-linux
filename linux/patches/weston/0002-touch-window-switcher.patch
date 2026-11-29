@@ -1,0 +1,493 @@
+--- a/clients/desktop-shell.c
++++ b/clients/desktop-shell.c
+@@ -68,6 +68,8 @@
+ };
+ 
+ struct desktop {
++	uint32_t picker_cookie;
++	struct panel *picker;
+ 	struct display *display;
+ 	struct weston_desktop_shell *shell;
+ 	struct unlock_dialog *unlock_dialog;
+@@ -100,6 +102,9 @@
+ 
+ struct panel {
+ 	struct surface base;
++	struct desktop *desktop;
++	struct wl_array windows;
++	int page, touch_id, pressed;
+ 
+ 	struct output *owner;
+ 
+@@ -213,10 +218,17 @@
+ }
+ 
+ static void
++panel_toggle_windows(struct panel *panel);
++
++static void
+ panel_launcher_activate(struct panel_launcher *widget)
+ {
+ 	pid_t pid;
+ 
++	if (strcmp(widget->path, "digma:windows") == 0) {
++		panel_toggle_windows(widget->panel);
++		return;
++	}
+ 	pid = fork();
+ 	if (pid < 0) {
+ 		fprintf(stderr, "fork failed: %s\n", strerror(errno));
+@@ -243,6 +255,8 @@
+ 	struct rectangle allocation;
+ 	cairo_t *cr;
+ 
++	if (launcher->panel->desktop->picker == launcher->panel)
++		return;
+ 	cr = widget_cairo_create(launcher->panel->widget);
+ 
+ 	widget_get_allocation(widget, &allocation);
+@@ -289,6 +303,73 @@
+ 			      ((color >> 24) & 0xff) / 255.0);
+ }
+ 
++struct window_item {
++	uint32_t id;
++	char *title;
++	bool minimized;
++};
++
++/* Each page reserves two thumb-sized cells for paging and dismissal. */
++static int
++picker_page_size(int width)
++{
++	return MAX(1, (width - 160) / 170);
++}
++
++static int
++picker_count(struct panel *panel)
++{
++	return panel->windows.size / sizeof(struct window_item);
++}
++
++static void
++picker_cell(cairo_t *cr, int x, int width, int height, const char *text)
++{
++	cairo_save(cr);
++	cairo_set_source_rgb(cr, .18, .26, .32);
++	cairo_rectangle(cr, x + 3, 6, width - 6, height - 12);
++	cairo_fill(cr);
++	cairo_rectangle(cr, x + 8, 6, width - 16, height - 12);
++	cairo_clip(cr);
++	cairo_set_source_rgb(cr, .96, .98, 1);
++	cairo_set_font_size(cr, 17);
++	cairo_move_to(cr, x + 9, height / 2 + 6);
++	cairo_show_text(cr, text);
++	cairo_restore(cr);
++}
++
++static void
++picker_draw(struct panel *panel, cairo_t *cr)
++{
++	struct rectangle r;
++	widget_get_allocation(panel->widget, &r);
++	int per_page = picker_page_size(r.width);
++	int cell = (r.width - 160) / per_page;
++	struct window_item *items = panel->windows.data;
++	int count = picker_count(panel);
++	panel->page = MIN(panel->page, MAX(0, count - 1) / per_page);
++	for (int col = 0; col < per_page; col++) {
++		int index = panel->page * per_page + col;
++		if (index >= count)
++			break;
++		char *label;
++		if (asprintf(&label, "%u · %s%s", items[index].id,
++			     items[index].minimized ? "↓ " : "", items[index].title) >= 0) {
++			picker_cell(cr, col * cell, cell, r.height, label);
++			free(label);
++		}
++	}
++	if (!count)
++		picker_cell(cr, 0, r.width - 160, r.height, "Нет открытых окон");
++	if (count > per_page) {
++		char pages[32];
++		snprintf(pages, sizeof pages, "%d/%d ›", panel->page + 1,
++			 (count + per_page - 1) / per_page);
++		picker_cell(cr, r.width - 160, 80, r.height, pages);
++	}
++	picker_cell(cr, r.width - 80, 80, r.height, "Назад");
++}
++
+ static void
+ panel_redraw_handler(struct widget *widget, void *data)
+ {
+@@ -300,6 +381,8 @@
+ 	cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
+ 	set_hex_color(cr, panel->color);
+ 	cairo_paint(cr);
++	if (panel->desktop->picker == panel)
++		picker_draw(panel, cr);
+ 
+ 	cairo_destroy(cr);
+ 	surface = window_get_surface(panel->window);
+@@ -552,6 +635,13 @@
+ 	int first_pad_h = horizontal ? 0 : DEFAULT_SPACING / 2;
+ 	int first_pad_w = horizontal ? DEFAULT_SPACING / 2 : 0;
+ 
++	if (panel->desktop->picker == panel) {
++		wl_list_for_each(launcher, &panel->launcher_list, link)
++			widget_set_allocation(launcher->widget, 0, 0, 0, 0);
++		if (panel->clock)
++			widget_set_allocation(panel->clock->widget, 0, 0, 0, 0);
++		return;
++	}
+ 	wl_list_for_each(launcher, &panel->launcher_list, link) {
+ 		if (horizontal)
+ 			w = MAX(height, cairo_image_surface_get_width(launcher->icon) + 12);
+@@ -579,6 +669,135 @@
+ 	if (panel->clock)
+ 		widget_set_allocation(panel->clock->widget,
+ 				      x, y, w + 1, h + 1);
++}
++
++static void
++picker_reset(struct panel *panel)
++{
++	struct window_item *item;
++	wl_array_for_each(item, &panel->windows)
++		free(item->title);
++	wl_array_release(&panel->windows);
++	wl_array_init(&panel->windows);
++	panel->page = 0;
++	panel->touch_id = panel->pressed = -1;
++}
++
++static void
++picker_layout(struct panel *panel)
++{
++	struct rectangle r;
++	widget_get_allocation(panel->widget, &r);
++	panel_resize_handler(panel->widget, r.width, r.height, panel);
++	widget_schedule_redraw(panel->widget);
++}
++
++static void
++panel_toggle_windows(struct panel *panel)
++{
++	struct desktop *desktop = panel->desktop;
++	struct panel *previous = desktop->picker;
++	if (previous) {
++		desktop->picker = NULL;
++		picker_reset(previous);
++		picker_layout(previous);
++	}
++	if (previous == panel || weston_desktop_shell_get_version(desktop->shell) < 2)
++		return;
++	desktop->picker = panel;
++	weston_desktop_shell_list_windows(desktop->shell, ++desktop->picker_cookie);
++	picker_layout(panel);
++}
++
++static int
++picker_hit(struct panel *panel, int x, int y)
++{
++	struct rectangle r;
++	widget_get_allocation(panel->widget, &r);
++	if (panel->desktop->picker != panel || x < 0 || x >= r.width ||
++	    y < 0 || y >= r.height || r.width <= 160)
++		return -1;
++	int per_page = picker_page_size(r.width);
++	if (x >= r.width - 80)
++		return 0;
++	if (x >= r.width - 160)
++		return picker_count(panel) > per_page ? 1 : -1;
++	int col = x / ((r.width - 160) / per_page);
++	int index = panel->page * per_page + col;
++	return col < per_page && index < picker_count(panel) ? 2 + index : -1;
++}
++
++static void
++picker_choose(struct panel *panel, struct input *input, int hit)
++{
++	if (hit < 0)
++		return;
++	if (hit == 1) {
++		struct rectangle r;
++		widget_get_allocation(panel->widget, &r);
++		int per_page = picker_page_size(r.width);
++		panel->page = (panel->page + 1) % ((picker_count(panel) + per_page - 1) / per_page);
++		widget_schedule_redraw(panel->widget);
++		return;
++	}
++	if (hit >= 2) {
++		struct window_item *items = panel->windows.data;
++		weston_desktop_shell_activate_window(panel->desktop->shell,
++						     items[hit - 2].id, input_get_seat(input));
++	}
++	panel_toggle_windows(panel);
++}
++
++static void
++picker_button(struct widget *widget, struct input *input, uint32_t time,
++	      uint32_t button, enum wl_pointer_button_state state, void *data)
++{
++	struct panel *panel = data;
++	int32_t x, y;
++	if (button != BTN_LEFT)
++		return;
++	input_get_position(input, &x, &y);
++	int hit = picker_hit(panel, x, y);
++	if (state == WL_POINTER_BUTTON_STATE_PRESSED)
++		panel->pressed = hit;
++	else if (hit == panel->pressed) {
++		panel->pressed = -1;
++		picker_choose(panel, input, hit);
++	}
++}
++
++static void
++picker_touch(struct widget *widget, struct input *input, uint32_t serial, uint32_t time,
++	     int32_t id, float x, float y, void *data)
++{
++	struct panel *panel = data;
++	if (panel->touch_id == -1 && panel->desktop->picker == panel) {
++		panel->touch_id = id;
++		panel->pressed = picker_hit(panel, x, y);
++	}
++}
++
++static void
++picker_release(struct widget *widget, struct input *input, uint32_t serial,
++	       uint32_t time, int32_t id, void *data)
++{
++	struct panel *panel = data;
++	float x, y;
++	if (panel->touch_id != id)
++		return;
++	panel->touch_id = -1;
++	input_get_touch(input, id, &x, &y);
++	int hit = picker_hit(panel, x, y);
++	if (hit == panel->pressed)
++		picker_choose(panel, input, hit);
++	panel->pressed = -1;
++}
++
++static void
++picker_cancel(struct widget *widget, struct input *input, void *data)
++{
++	struct panel *panel = data;
++	panel->touch_id = panel->pressed = -1;
+ }
+ 
+ static void
+@@ -650,6 +869,9 @@
+ 	struct panel_launcher *tmp;
+ 	struct panel_launcher *launcher;
+ 
++	if (panel->desktop->picker == panel)
++		panel->desktop->picker = NULL;
++	picker_reset(panel);
+ 	if (panel->clock)
+ 		panel_destroy_clock(panel->clock);
+ 
+@@ -670,6 +892,9 @@
+ 
+ 	panel = xzalloc(sizeof *panel);
+ 
++	panel->desktop = desktop;
++	wl_array_init(&panel->windows);
++	panel->touch_id = panel->pressed = -1;
+ 	panel->owner = output;
+ 	panel->base.configure = panel_configure;
+ 	panel->window = window_create_custom(desktop->display);
+@@ -681,6 +906,10 @@
+ 
+ 	widget_set_redraw_handler(panel->widget, panel_redraw_handler);
+ 	widget_set_resize_handler(panel->widget, panel_resize_handler);
++	widget_set_button_handler(panel->widget, picker_button);
++	widget_set_touch_down_handler(panel->widget, picker_touch);
++	widget_set_touch_up_handler(panel->widget, picker_release);
++	widget_set_touch_cancel_handler(panel->widget, picker_cancel);
+ 
+ 	panel->panel_position = desktop->panel_position;
+ 	panel->clock_format = desktop->clock_format;
+@@ -1154,10 +1383,27 @@
+ 	}
+ }
+ 
++static void
++desktop_window_item(void *data, struct weston_desktop_shell *shell,
++		    uint32_t cookie, uint32_t id, const char *title, uint32_t minimized)
++{
++	struct desktop *desktop = data;
++	struct panel *panel = desktop->picker;
++	if (!panel || cookie != desktop->picker_cookie)
++		return;
++	struct window_item *item = wl_array_add(&panel->windows, sizeof *item);
++	abort_oom_if_null(item);
++	item->id = id;
++	item->title = xstrdup(*title ? title : "Окно");
++	item->minimized = minimized;
++	widget_schedule_redraw(panel->widget);
++}
++
+ static const struct weston_desktop_shell_listener listener = {
+ 	desktop_shell_configure,
+ 	desktop_shell_prepare_lock_surface,
+-	desktop_shell_grab_cursor
++	desktop_shell_grab_cursor,
++	desktop_window_item,
+ };
+ 
+ static void
+@@ -1441,7 +1687,7 @@
+ 		desktop->shell = display_bind(desktop->display,
+ 					      id,
+ 					      &weston_desktop_shell_interface,
+-					      1);
++					      MIN(version, 2));
+ 		weston_desktop_shell_add_listener(desktop->shell,
+ 						  &listener,
+ 						  desktop);
+--- a/desktop-shell/shell.c
++++ b/desktop-shell/shell.c
+@@ -97,6 +97,7 @@
+  */
+ 
+ struct shell_surface {
++	uint32_t window_id;
+ 	struct wl_signal destroy_signal;
+ 
+ 	struct weston_desktop_surface *desktop_surface;
+@@ -2103,6 +2104,7 @@
+ 	weston_surface_set_label_func(surface, weston_shell_utils_surface_get_label);
+ 
+ 	shsurf->shell = (struct desktop_shell *) shell;
++	shsurf->window_id = ++shsurf->shell->next_window_id;
+ 	shsurf->unresponsive = 0;
+ 	shsurf->saved_position_valid = false;
+ 	shsurf->saved_rotation_valid = false;
+@@ -3109,6 +3111,55 @@
+ 	shell->panel_position = position;
+ }
+ 
++static bool
++window_is_listed(struct shell_surface *surface)
++{
++	return surface->desktop_surface &&
++	       (weston_view_is_mapped(surface->view) ||
++		surface->view->layer_link.layer == &surface->shell->minimized_layer);
++}
++
++static void
++desktop_shell_list_windows(struct wl_client *client, struct wl_resource *resource,
++			   uint32_t cookie)
++{
++	struct desktop_shell *shell = wl_resource_get_user_data(resource);
++	struct shell_surface *surface;
++
++	if (shell->locked)
++		return;
++	wl_list_for_each_reverse(surface, &shell->shsurf_list, link) {
++		if (!window_is_listed(surface))
++			continue;
++		const char *title = weston_desktop_surface_get_title(surface->desktop_surface);
++		if (!title || !*title)
++			title = weston_desktop_surface_get_app_id(surface->desktop_surface);
++		weston_desktop_shell_send_window_item(resource, cookie, surface->window_id,
++			title ? title : "", surface->view->layer_link.layer == &shell->minimized_layer);
++	}
++}
++
++static void
++desktop_shell_activate_window(struct wl_client *client, struct wl_resource *resource,
++			      uint32_t id, struct wl_resource *seat_resource)
++{
++	struct desktop_shell *shell = wl_resource_get_user_data(resource);
++	struct weston_seat *seat = wl_resource_get_user_data(seat_resource);
++	struct shell_surface *surface;
++
++	if (shell->locked || !seat)
++		return;
++	wl_list_for_each(surface, &shell->shsurf_list, link) {
++		if (surface->window_id == id && window_is_listed(surface)) {
++			if (surface->view->layer_link.layer == &shell->minimized_layer)
++				weston_view_move_to_layer(surface->view,
++					&get_current_workspace(shell)->layer.view_list);
++			activate(shell, surface->view, seat, WESTON_ACTIVATE_FLAG_CONFIGURE);
++			return;
++		}
++	}
++}
++
+ static const struct weston_desktop_shell_interface desktop_shell_implementation = {
+ 	desktop_shell_set_background,
+ 	desktop_shell_set_panel,
+@@ -3116,7 +3167,9 @@
+ 	desktop_shell_unlock,
+ 	desktop_shell_set_grab_surface,
+ 	desktop_shell_desktop_ready,
+-	desktop_shell_set_panel_position
++	desktop_shell_set_panel_position,
++	desktop_shell_list_windows,
++	desktop_shell_activate_window,
+ };
+ 
+ static void
+@@ -4218,7 +4271,7 @@
+ 	struct wl_resource *resource;
+ 
+ 	resource = wl_resource_create(client, &weston_desktop_shell_interface,
+-				      1, id);
++				      version, id);
+ 
+ 	if (client == shell->child.client) {
+ 		wl_resource_set_implementation(resource,
+@@ -4982,7 +5035,7 @@
+ 		return -1;
+ 
+ 	if (wl_global_create(ec->wl_display,
+-			     &weston_desktop_shell_interface, 1,
++			     &weston_desktop_shell_interface, 2,
+ 			     shell, bind_desktop_shell) == NULL)
+ 		return -1;
+ 
+--- a/desktop-shell/shell.h
++++ b/desktop-shell/shell.h
+@@ -78,6 +78,7 @@
+ 
+ struct weston_desktop;
+ struct desktop_shell {
++	uint32_t next_window_id;
+ 	struct weston_compositor *compositor;
+ 	struct weston_desktop *desktop;
+ 	const struct weston_xwayland_surface_api *xwayland_surface_api;
+--- a/protocol/weston-desktop-shell.xml
++++ b/protocol/weston-desktop-shell.xml
+@@ -1,6 +1,6 @@
+ <protocol name="weston_desktop">
+ 
+-  <interface name="weston_desktop_shell" version="1">
++  <interface name="weston_desktop_shell" version="2">
+     <description summary="create desktop widgets and helpers">
+       Traditional user interfaces can rely on this interface to define the
+       foundations of typical desktops. Currently it's possible to set up
+@@ -114,6 +114,19 @@
+       <arg name="position" type="uint"/>
+     </request>
+ 
++    <request name="list_windows" since="2">
++      <arg name="cookie" type="uint"/>
++    </request>
++    <event name="window_item" since="2">
++      <arg name="cookie" type="uint"/>
++      <arg name="window_id" type="uint"/>
++      <arg name="title" type="string"/>
++      <arg name="minimized" type="uint"/>
++    </event>
++    <request name="activate_window" since="2">
++      <arg name="window_id" type="uint"/>
++      <arg name="seat" type="object" interface="wl_seat"/>
++    </request>
+   </interface>
+ 
+   <interface name="weston_screensaver" version="1">
