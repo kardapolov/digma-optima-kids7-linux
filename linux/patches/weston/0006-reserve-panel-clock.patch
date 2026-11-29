@@ -1,0 +1,65 @@
+--- a/clients/desktop-shell.c
++++ b/clients/desktop-shell.c
+@@ -324,7 +324,7 @@
+ }
+ 
+ struct task_layout {
+-	int first, width, per_page, pages;
++	int first, right, width, per_page, pages;
+ };
+ 
+ static struct task_layout
+@@ -333,7 +333,14 @@
+ 	struct rectangle r;
+ 	widget_get_allocation(panel->widget, &r);
+ 	int first = panel->tasks_begin;
+-	int available = MAX(1, r.width - first);
++	int right = r.width;
++	if (panel->clock && (panel->panel_position == WESTON_DESKTOP_SHELL_PANEL_POSITION_TOP ||
++	                     panel->panel_position == WESTON_DESKTOP_SHELL_PANEL_POSITION_BOTTOM)) {
++		struct rectangle clock;
++		widget_get_allocation(panel->clock->widget, &clock);
++		right = clock.x;
++	}
++	int available = MAX(1, right - first);
+ 	int count = panel->windows.size / sizeof(struct window_item);
+ 	int per_page = MAX(1, available / 125);
+ 	bool overflow = count > per_page;
+@@ -341,7 +348,7 @@
+ 		per_page = MAX(1, (available - 64) / 125);
+ 	int cols = MAX(1, MIN(count, per_page));
+ 	int width = MAX(1, MIN(215, (available - (overflow ? 64 : 0)) / cols));
+-	return (struct task_layout){first, width, per_page, MAX(1,(count + per_page - 1) / per_page)};
++	return (struct task_layout){first, right, width, per_page, MAX(1,(count + per_page - 1) / per_page)};
+ }
+ 
+ static void
+@@ -393,7 +400,7 @@
+ 	if (t.pages > 1) {
+ 		char pages[32];
+ 		snprintf(pages,sizeof pages,"%d/%d ›",panel->page+1,t.pages);
+-		task_cell(cr, r.width - 64, 64, r.height, pages, true);
++		task_cell(cr, t.right - 64, 64, r.height, pages, true);
+ 	}
+ }
+ 
+@@ -692,6 +699,8 @@
+ 		w = 150;
+ 
+ 	if (horizontal) {
++		if (panel->clock_format == CLOCK_FORMAT_MINUTES_24H)
++			w = 76;
+ 		w = MIN(w, MAX(0, width - x));
+ 		x = width - w;
+ 	}
+@@ -757,8 +766,8 @@
+ 	struct rectangle r;
+ 	widget_get_allocation(panel->widget,&r);
+ 	struct task_layout t = task_layout(panel);
+-	if (x < t.first || x >= r.width || y < 0 || y >= r.height) return -1;
+-	if (t.pages > 1 && x >= r.width - 64) return 0;
++	if (x < t.first || x >= t.right || y < 0 || y >= r.height) return -1;
++	if (t.pages > 1 && x >= t.right - 64) return 0;
+ 	int col = (x - t.first) / t.width;
+ 	int pos = panel->page * t.per_page + col;
+ 	int count = panel->windows.size / sizeof(struct window_item);
