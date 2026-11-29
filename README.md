@@ -1,0 +1,1 @@
+# digma-optima-kids7-linux
