@@ -7,9 +7,11 @@
 | 实测项目 | 结果 |
 |---|---|
 | Galaxy Buds Core 播放 | 已听到声音。使用 A2DP、SBC、44.1 kHz、双声道。配对密钥已保存在 microSD 上。重启蓝牙服务和控制器后，耳机成功重新连接，无需再次配对。 |
-| Galaxy Buds Core 麦克风 | HFP-AG 提供 8 kHz CVSD。控制器拒绝建立 eSCO 连接，状态码为 0x09。尚未收到麦克风采样数据。 |
-| A4Tech FB10C | Windows 将这只鼠标识别为 BTHLE。DIGMA 控制器报告 LMP 版本为 4，不支持 LE。扫描时未发现该鼠标。 |
-| Oklick 845M | 键盘已进入配对模式。测试期间未扫描到相应名称，尚未验证蓝牙输入。 |
+| Galaxy Buds Core 麦克风 | 控制器拒绝了 eSCO 连接（0x09）。试验中成功建立了 8 kHz CVSD 的 SCO 连接。双向测试通过 HCI 发出 440 个语音包，收到 0 个。录音可使用平板内置麦克风（`digma_mic`）。 |
+| A4Tech FB10C | 通过 USB OTG 接入原配 2.4 GHz 接收器（`09da:0025`）后，内核收到了鼠标移动事件。此鼠标的蓝牙模式使用 LE。 |
+| Oklick 845M | 通过 USB OTG 接入原配接收器（`3151:3020`），按 Fn+1 选择 2.4 GHz 模式后，内核收到了 Shift 键事件。在蓝牙模式下，Windows 通过 LE 发现了键盘。平板内置控制器支持 BR/EDR。 |
+
+这台平板的 RTL8703BS 使用原厂固件时仅报告支持 BR/EDR。内核已启用 `CONFIG_BT_LE` 和 `CONFIG_UHID`，BlueZ 也已包含 HID over GATT。使用外接 USB 适配器时，需确认驱动已绑定，并在该控制器的 `btmgmt info` 输出中检查是否支持 `le`。原厂内核注册了 `rtk_btusb`，通用驱动 `btusb` 未启用。这台平板尚未测试外接 BLE 适配器。
 
 ## 构建并安装到 microSD
 

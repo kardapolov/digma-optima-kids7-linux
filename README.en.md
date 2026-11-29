@@ -13,6 +13,7 @@ The TS7203RW with board YK86VW-3126C-V1.0 and an RK3126C cold-boots from microSD
 | Display and input | 1024×600 LVDS, GSLX680 single touch, on-screen keyboard and backlight controls. The SC7A20 accelerometer drives automatic rotation. Typing `uname` in portrait returned `Linux`. |
 | Network | 2.4 GHz Wi-Fi, WPA2, DHCP and TLS. Public-key SSH and an SFTP file transfer were verified. |
 | USB and power | CDC ACM console, battery readings, orderly shutdown and cold boot on battery. |
+| Built-in microphone | Verified with a hand clap. The `digma_mic` input selects Main Mic and uses the right channel of the RK312x codec. Record five seconds to WAV with `arecord -D digma_mic -f S16_LE -r 16000 -c 1 -d 5 mic.wav`. |
 | Bluetooth | The RTL8703BS answered over H5 on ttyS1. Factory firmware was loaded into controller RAM. An experimental transport bridge registered hci0. Audible A2DP/SBC stereo playback was verified on Galaxy Buds Core. HFP microphone input is still unavailable. The integrated controller reports BR/EDR without LE. [Bluetooth guide](bluetooth/README.en.md). |
 
 ## Identify a compatible unit

@@ -7,9 +7,11 @@ The onboard controller identifies as RTL8703BS. After the factory firmware loads
 | Tested on this unit | Result |
 |---|---|
 | Galaxy Buds Core playback | Audible sound confirmed using A2DP, SBC, 44.1 kHz and two channels. The pairing key persisted on microSD. After restarting the service and controller, the earbuds reconnected without pairing again. |
-| Galaxy Buds Core microphone | HFP-AG offers 8 kHz CVSD. The controller rejected eSCO setup with status 0x09. No microphone samples were received. |
-| A4Tech FB10C | Windows identified the tested mouse as BTHLE. The DIGMA controller reported LMP 4 and no LE support. The mouse did not appear during discovery. |
-| Oklick 845M | The keyboard entered pairing mode. Its name was not found during the test. Typing over Bluetooth remains unverified. |
+| Galaxy Buds Core microphone | The controller rejected eSCO (0x09). An experimental SCO connection succeeded with 8 kHz CVSD. The duplex test sent 440 voice packets over HCI and received zero. The tablet's built-in microphone (`digma_mic`) works for recording. |
+| A4Tech FB10C | With the original 2.4 GHz receiver (`09da:0025`) on USB OTG, the kernel received pointer motion. This mouse uses LE in Bluetooth mode. |
+| Oklick 845M | With the original receiver (`3151:3020`) on USB OTG and Fn+1 selected, the kernel received a Shift press. In Bluetooth mode Windows discovered the keyboard over LE. The tablet’s onboard controller supports BR/EDR. |
+
+The factory RTL8703BS firmware on this unit reports BR/EDR only. The kernel has `CONFIG_BT_LE` and `CONFIG_UHID` enabled, and BlueZ includes HID over GATT. For an external USB adapter, verify that a driver binds and that `btmgmt info` lists `le` for that controller. The stock kernel registers `rtk_btusb` and has generic `btusb` disabled. An external BLE adapter has yet to be tested on this unit.
 
 ## Build and install on microSD
 
