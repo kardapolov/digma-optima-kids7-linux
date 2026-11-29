@@ -1,0 +1,24 @@
+--- a/hciattach.c
++++ b/hciattach.c
+@@ -1200,6 +1200,10 @@
+ 	if (u->init && u->init(fd, u, &ti) < 0)
+ 		return -1;
+ 
++	/* The userspace H5 bridge takes over the initialized UART. */
++	tcdrain(fd);
++	exit(EXIT_SUCCESS);
++
+ 	tcflush(fd, TCIOFLUSH);
+ 
+ 	/* Set actual baudrate */
+--- a/hciattach_rtk.c
++++ b/hciattach_rtk.c
+@@ -729,7 +729,7 @@
+ 		skb->data_len = 0;
+ 	} else {
+ 		RS_ERR("Allocate skb fails!!!");
+-		skb = NULL;
++		return NULL;
+ 	}
+ 	memset(skb->data, 0, len);
+ 	return skb;

@@ -1,0 +1,65 @@
+#!/bin/sh
+set -eu
+root=/opt/digma-bluetooth
+in_root() { chroot "$root" "$@"; }
+mounted() { awk -v p="$1" '$2==p {f=1} END {exit !f}' /proc/mounts; }
+radio() {
+    for r in /sys/class/rfkill/*; do
+        if [ "$(cat "$r/type")" = bluetooth ] && [ "$(cat "$r/name")" = bt_default ]; then
+            echo "$1" >"$r/state"
+            return
+        fi
+    done
+    return 1
+}
+stop() {
+    if mounted "$root/run"; then
+        in_root start-stop-daemon -K -p /run/digma-bluealsa.pid -x /usr/bin/bluealsa 2>/dev/null || :
+        if [ -s "$root/run/bluetoothd.pid" ]; then in_root /etc/init.d/S40bluetoothd stop || :; fi
+        if [ -S "$root/run/dbus/system_bus_socket" ]; then in_root /etc/init.d/S30dbus-daemon stop || :; fi
+        in_root start-stop-daemon -K -p /run/digma-h5.pid -x /usr/local/bin/h5-bridge 2>/dev/null || :
+        radio 0 || :
+    fi
+    for path in dev/pts dev sys proc run; do
+        if mounted "$root/$path"; then umount "$root/$path"; fi
+    done
+}
+start() {
+    test -x "$root/usr/local/bin/h5-bridge"
+    if mounted "$root/run" && in_root bluealsa-cli status >/dev/null 2>&1; then return; fi
+    # An adapter owned by another stack must be stopped by its owner.
+    test ! -e /sys/class/bluetooth/hci0
+    trap 'stop' EXIT
+    mount -t tmpfs -o mode=0755,size=4m tmpfs "$root/run"
+    for path in proc sys dev dev/pts; do mount -o bind "/$path" "$root/$path"; done
+    radio 0
+    sleep 1
+    radio 1
+    sleep 1
+    in_root /usr/local/bin/rtk-init -n -t 18 /dev/ttyS1 rtk_h5 >"$root/run/rtk-init.log" 2>&1
+    in_root start-stop-daemon -S -b -m -p /run/digma-h5.pid -x /usr/local/bin/h5-bridge
+    i=0
+    until [ -e /sys/class/bluetooth/hci0 ]; do
+        i=$((i+1)); [ "$i" -lt 16 ] || return 1; sleep 1
+    done
+    mkdir -p "$root/run/dbus"
+    in_root /etc/init.d/S30dbus-daemon start
+    in_root /etc/init.d/S40bluetoothd start
+    i=0
+    until in_root bluetoothctl list | grep -q Controller; do
+        i=$((i+1)); [ "$i" -lt 10 ] || return 1; sleep 1
+    done
+    in_root bluetoothctl power on
+    in_root start-stop-daemon -S -b -m -p /run/digma-bluealsa.pid -x /usr/bin/bluealsa -- -p a2dp-source -p hfp-ag
+    i=0
+    until in_root bluealsa-cli status >/dev/null 2>&1; do
+        i=$((i+1)); [ "$i" -lt 10 ] || return 1; sleep 1
+    done
+    trap - EXIT
+}
+case "${1:-status}" in
+    start) start ;;
+    stop) stop ;;
+    status) in_root bluealsa-cli status ;;
+    *) exec chroot "$root" "$@" ;;
+esac

@@ -13,7 +13,7 @@
 | Экран и ввод | LVDS 1024×600, одно касание GSLX680, экранная клавиатура и яркость. С датчиком SC7A20 работает автоповорот. В книжном положении команда `uname` с экранной клавиатуры вернула `Linux`. |
 | Сеть | Wi-Fi 2,4 ГГц, WPA2, DHCP, TLS. Проверены SSH по ключу и передача файла по SFTP. |
 | USB и питание | Консоль CDC ACM, показания батареи, штатное выключение и повторный старт от батареи. |
-| Bluetooth | Контроллер RTL8703BS ответил на UART H5 через ttyS1. Штатная микропрограмма загружена в RAM контроллера. Экспериментальный мост зарегистрировал hci0. Bluetooth-периферия проходит отдельную проверку. |
+| Bluetooth | Контроллер RTL8703BS ответил на UART H5 через ttyS1. Штатная микропрограмма загружена в RAM контроллера. Экспериментальный мост зарегистрировал hci0. На Galaxy Buds Core подтверждён слышимый стереозвук A2DP/SBC. Микрофон HFP пока не передаёт звук. Встроенный контроллер поддерживает BR/EDR, без LE. [Инструкция по Bluetooth](bluetooth/README.md). |
 
 ## Как определить совместимость
 
@@ -21,7 +21,7 @@
 
 ## Сборка образа microSD
 
-Используйте Linux на x86-64, обычную среду сборки Buildroot, Python 3, dpkg-deb, simg2img, e2fsprogs, cpio, rsync, bc, unzip и GNU tar. Скачайте три входных файла в `downloads/` под именами из команд ниже. Пакет Debian — busybox-static armhf версии `1:1.35.0-4+deb12u1+b1`. Сверьте SHA-256 перед сборкой. [DIGMA rev2](https://www.ddixlab.com/public/digma/tabletpc/optima/optima_kids7_ts7203rw/rev2/) · [Buildroot](https://buildroot.org/downloads/buildroot-2025.02.20.tar.xz) · [Debian BusyBox](https://snapshot.debian.org/package/busybox/) · [rkdeveloptool](https://github.com/rockchip-linux/rkdeveloptool) · [Denver TAQ-102](https://github.com/spectalive/taq102)
+Используйте Linux на x86-64, обычную среду сборки Buildroot, Python 3, dpkg-deb, simg2img, e2fsprogs, cpio, rsync, bc, unzip и GNU tar. Скачайте три входных файла в `downloads/` под именами из команд ниже. Пакет Debian — busybox-static armhf версии `1:1.35.0-4+deb12u1+b1`. Сверьте SHA-256 перед сборкой. [DIGMA rev2](https://www.ddixlab.com/public/digma/tabletpc/optima/optima_kids7_ts7203rw/rev2/) · [Buildroot](https://buildroot.org/downloads/buildroot-2025.02.20.tar.xz) · [Debian BusyBox](https://snapshot.debian.org/file/a90d4d0faf10938cfa9b5287663e4ad910a81287) · [rkdeveloptool](https://github.com/rockchip-linux/rkdeveloptool) · [Denver TAQ-102](https://github.com/spectalive/taq102)
 
 ```
 rev2.zip                 88afdac7aec1077affbc8ddc98d9a150ee36e7b6a3504294eca6e030aa3f6cdf

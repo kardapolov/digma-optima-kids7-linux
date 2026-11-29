@@ -13,7 +13,7 @@
 | 显示与输入 | LVDS 屏幕分辨率为 1024×600。已验证 GSLX680 单点触控、屏幕键盘和背光调节。SC7A20 加速度计驱动屏幕自动旋转。在竖屏下用屏幕键盘输入 `uname`，终端返回 `Linux`。 |
 | 网络 | 已验证 2.4 GHz Wi-Fi、WPA2、DHCP、TLS、SSH 公钥登录和 SFTP 文件传输。 |
 | USB 与电源 | 已验证 CDC ACM 串口控制台、电池状态读取、正常关机和电池供电冷启动。 |
-| 蓝牙 | RTL8703BS 通过 ttyS1 上的 H5 协议响应。原厂固件已加载到控制器 RAM，实验性传输桥已成功注册 hci0。外设连接另行测试。 |
+| 蓝牙 | RTL8703BS 通过 ttyS1 上的 H5 协议响应。原厂固件已加载到控制器 RAM，实验性传输桥已成功注册 hci0。Galaxy Buds Core 已实测可通过 A2DP/SBC 播放立体声。HFP 麦克风尚未取得音频数据。内置控制器报告支持 BR/EDR，不支持 LE。[蓝牙使用说明](bluetooth/README.zh-CN.md)。 |
 
 ## 确认硬件兼容性
 
@@ -21,7 +21,7 @@
 
 ## 构建 microSD 镜像
 
-请在 x86-64 Linux 主机上安装 Buildroot 的常规编译依赖，以及 Python 3、dpkg-deb、simg2img、e2fsprogs、cpio、rsync、bc、unzip 和 GNU tar。将三个输入文件下载到 `downloads/`，文件名见下方命令。Debian 的 busybox-static 应选用 armhf 架构、`1:1.35.0-4+deb12u1+b1` 版本。开始编译前请核对 SHA-256。 [DIGMA rev2](https://www.ddixlab.com/public/digma/tabletpc/optima/optima_kids7_ts7203rw/rev2/) · [Buildroot](https://buildroot.org/downloads/buildroot-2025.02.20.tar.xz) · [Debian BusyBox](https://snapshot.debian.org/package/busybox/) · [rkdeveloptool](https://github.com/rockchip-linux/rkdeveloptool) · [Denver TAQ-102](https://github.com/spectalive/taq102)
+请在 x86-64 Linux 主机上安装 Buildroot 的常规编译依赖，以及 Python 3、dpkg-deb、simg2img、e2fsprogs、cpio、rsync、bc、unzip 和 GNU tar。将三个输入文件下载到 `downloads/`，文件名见下方命令。Debian 的 busybox-static 应选用 armhf 架构、`1:1.35.0-4+deb12u1+b1` 版本。开始编译前请核对 SHA-256。 [DIGMA rev2](https://www.ddixlab.com/public/digma/tabletpc/optima/optima_kids7_ts7203rw/rev2/) · [Buildroot](https://buildroot.org/downloads/buildroot-2025.02.20.tar.xz) · [Debian BusyBox](https://snapshot.debian.org/file/a90d4d0faf10938cfa9b5287663e4ad910a81287) · [rkdeveloptool](https://github.com/rockchip-linux/rkdeveloptool) · [Denver TAQ-102](https://github.com/spectalive/taq102)
 
 ```
 rev2.zip                 88afdac7aec1077affbc8ddc98d9a150ee36e7b6a3504294eca6e030aa3f6cdf

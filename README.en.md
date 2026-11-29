@@ -13,7 +13,7 @@ The TS7203RW with board YK86VW-3126C-V1.0 and an RK3126C cold-boots from microSD
 | Display and input | 1024×600 LVDS, GSLX680 single touch, on-screen keyboard and backlight controls. The SC7A20 accelerometer drives automatic rotation. Typing `uname` in portrait returned `Linux`. |
 | Network | 2.4 GHz Wi-Fi, WPA2, DHCP and TLS. Public-key SSH and an SFTP file transfer were verified. |
 | USB and power | CDC ACM console, battery readings, orderly shutdown and cold boot on battery. |
-| Bluetooth | The RTL8703BS answered over H5 on ttyS1. Factory firmware was loaded into controller RAM. An experimental transport bridge registered hci0. Peripheral tests are tracked separately. |
+| Bluetooth | The RTL8703BS answered over H5 on ttyS1. Factory firmware was loaded into controller RAM. An experimental transport bridge registered hci0. Audible A2DP/SBC stereo playback was verified on Galaxy Buds Core. HFP microphone input is still unavailable. The integrated controller reports BR/EDR without LE. [Bluetooth guide](bluetooth/README.en.md). |
 
 ## Identify a compatible unit
 
@@ -21,7 +21,7 @@ The boot partition contents and active device tree on the tested unit matched th
 
 ## Build a microSD image
 
-Use an x86-64 Linux host with the standard Buildroot dependencies, Python 3, dpkg-deb, simg2img, e2fsprogs, cpio, rsync, bc, unzip and GNU tar. Download the three inputs into `downloads/` using the filenames in the commands below. Use Debian busybox-static armhf version `1:1.35.0-4+deb12u1+b1`. Check the SHA-256 hashes before building. [DIGMA rev2](https://www.ddixlab.com/public/digma/tabletpc/optima/optima_kids7_ts7203rw/rev2/) · [Buildroot](https://buildroot.org/downloads/buildroot-2025.02.20.tar.xz) · [Debian BusyBox](https://snapshot.debian.org/package/busybox/) · [rkdeveloptool](https://github.com/rockchip-linux/rkdeveloptool) · [Denver TAQ-102](https://github.com/spectalive/taq102)
+Use an x86-64 Linux host with the standard Buildroot dependencies, Python 3, dpkg-deb, simg2img, e2fsprogs, cpio, rsync, bc, unzip and GNU tar. Download the three inputs into `downloads/` using the filenames in the commands below. Use Debian busybox-static armhf version `1:1.35.0-4+deb12u1+b1`. Check the SHA-256 hashes before building. [DIGMA rev2](https://www.ddixlab.com/public/digma/tabletpc/optima/optima_kids7_ts7203rw/rev2/) · [Buildroot](https://buildroot.org/downloads/buildroot-2025.02.20.tar.xz) · [Debian BusyBox](https://snapshot.debian.org/file/a90d4d0faf10938cfa9b5287663e4ad910a81287) · [rkdeveloptool](https://github.com/rockchip-linux/rkdeveloptool) · [Denver TAQ-102](https://github.com/spectalive/taq102)
 
 ```
 rev2.zip                 88afdac7aec1077affbc8ddc98d9a150ee36e7b6a3504294eca6e030aa3f6cdf
