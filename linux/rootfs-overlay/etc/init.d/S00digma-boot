@@ -1,0 +1,13 @@
+#!/bin/sh
+[ "$1" = start ] || exit 0
+# Keep evidence across a reboot, including when the USB cable is unplugged.
+awk '$2 == "/" && $3 == "ext4" { found=1 } END { exit !found }' /proc/mounts || exit 0
+grep -q '^TS7203RW-BUILDROOT-01$' /etc/digma-sd-id || exit 1
+{
+    cat /proc/sys/kernel/random/boot_id
+    cat /proc/cmdline
+    awk '$2 == "/"' /proc/mounts
+    readlink /proc/1/exe
+    uname -a
+} > /root/.digma-last-boot.tmp && mv /root/.digma-last-boot.tmp /root/digma-last-boot.txt
+sync

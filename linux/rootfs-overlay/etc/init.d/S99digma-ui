@@ -1,0 +1,22 @@
+#!/bin/sh
+case "$1" in
+    start)
+        backlight=/sys/class/backlight/backlight
+        if [ -r /etc/digma-brightness ] && [ -r "$backlight/max_brightness" ]; then
+            read -r value < /etc/digma-brightness
+            case "$value" in
+                ''|*[!0-9]*) ;;
+                *) [ "$value" -gt 0 ] && [ "$value" -le "$(cat "$backlight/max_brightness")" ] && echo "$value" > "$backlight/brightness" ;;
+            esac
+        fi
+        start-stop-daemon -S -b -m -p /run/digma-touch.pid -x /usr/bin/gsl-touch
+        [ -x /usr/bin/weston ] || exit 0
+        export XDG_RUNTIME_DIR=/run/digma-wayland LIBSEAT_BACKEND=seatd
+        mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR" || exit 1
+        start-stop-daemon -S -b -m -p /run/digma-weston.pid -x /usr/bin/weston -- --socket=wayland-0 --log=/run/digma-weston.log
+        ;;
+    stop)
+        [ ! -f /run/digma-weston.pid ] || start-stop-daemon -K -p /run/digma-weston.pid
+        [ ! -f /run/digma-touch.pid ] || start-stop-daemon -K -p /run/digma-touch.pid
+        ;;
+esac

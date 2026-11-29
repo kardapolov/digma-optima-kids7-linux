@@ -1,0 +1,607 @@
+--- a/clients/desktop-shell.c
++++ b/clients/desktop-shell.c
+@@ -248,12 +248,8 @@
+ 	widget_get_allocation(widget, &allocation);
+ 	allocation.x += allocation.width / 2 -
+ 		cairo_image_surface_get_width(launcher->icon) / 2;
+-	if (allocation.width > allocation.height)
+-		allocation.x += allocation.width / 2 - allocation.height / 2;
+ 	allocation.y += allocation.height / 2 -
+ 		cairo_image_surface_get_height(launcher->icon) / 2;
+-	if (allocation.height > allocation.width)
+-		allocation.y += allocation.height / 2 - allocation.width / 2;
+ 	if (launcher->pressed) {
+ 		allocation.x++;
+ 		allocation.y++;
+@@ -450,11 +446,12 @@
+ 
+ 	time(&rawtime);
+ 	timeinfo = localtime(&rawtime);
+-	strftime(string, sizeof string, clock->format_string, timeinfo);
++	
+ 
+ 	widget_get_allocation(widget, &allocation);
+-	if (allocation.width == 0)
++	if (allocation.width < 55)
+ 		return;
++	strftime(string, sizeof string, allocation.width < 140 ? "%H:%M" : clock->format_string, timeinfo);
+ 
+ 	cr = widget_cairo_create(clock->panel->widget);
+ 	cairo_set_font_size(cr, 14);
+@@ -556,6 +553,8 @@
+ 	int first_pad_w = horizontal ? DEFAULT_SPACING / 2 : 0;
+ 
+ 	wl_list_for_each(launcher, &panel->launcher_list, link) {
++		if (horizontal)
++			w = MAX(height, cairo_image_surface_get_width(launcher->icon) + 12);
+ 		widget_set_allocation(launcher->widget, x, y,
+ 				      w + first_pad_w + 1, h + first_pad_h + 1);
+ 		if (horizontal)
+@@ -570,8 +569,10 @@
+ 	else /* CLOCK_FORMAT_MINUTES and 24H versions */
+ 		w = 150;
+ 
+-	if (horizontal)
++	if (horizontal) {
++		w = MIN(w, MAX(0, width - x));
+ 		x = width - w;
++	}
+ 	else
+ 		y = height - (h = DEFAULT_SPACING * 3);
+ 
+@@ -605,7 +606,7 @@
+ 	switch (desktop->panel_position) {
+ 	case WESTON_DESKTOP_SHELL_PANEL_POSITION_TOP:
+ 	case WESTON_DESKTOP_SHELL_PANEL_POSITION_BOTTOM:
+-		height = 32;
++		height = 68;
+ 		break;
+ 	case WESTON_DESKTOP_SHELL_PANEL_POSITION_LEFT:
+ 	case WESTON_DESKTOP_SHELL_PANEL_POSITION_RIGHT:
+--- /dev/null
++++ b/clients/digma-controls.c
+@@ -0,0 +1,216 @@
++#include "config.h"
++#include "window.h"
++#include <cairo.h>
++#include <linux/input-event-codes.h>
++#include <stdbool.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/file.h>
++#include <fcntl.h>
++#include <unistd.h>
++
++struct control {
++        struct display *display;
++        struct window *window;
++        struct widget *widget;
++        bool power;
++        int max, value, pressed, touch_id;
++        const char *error;
++};
++
++static int
++read_number(const char *path)
++{
++        int value = -1;
++        FILE *f = fopen(path, "r");
++        if (f) {
++                if (fscanf(f, "%d", &value) != 1) value = -1;
++                fclose(f);
++        }
++        return value;
++}
++
++static bool
++write_number(const char *path, int value)
++{
++        FILE *f = fopen(path, "w");
++        if (!f) return false;
++        bool ok = fprintf(f, "%d\n", value) > 0;
++        return fclose(f) == 0 && ok;
++}
++
++static const int levels[] = { 20, 45, 70, 100 };
++
++static struct rectangle
++button_rect(struct control *c, int index)
++{
++        struct rectangle r;
++        widget_get_allocation(c->widget, &r);
++        if (!c->power && index == 4)
++                return (struct rectangle){r.x + r.width - 132, r.y + 7, 108, 49};
++        int count = c->power ? 2 : 4;
++        int width = (r.width - 48 - (count - 1) * 10) / count;
++        return (struct rectangle){r.x + 24 + index * (width + 10),
++                                  r.y + r.height - 84, width, 60};
++}
++
++static int
++hit(struct control *c, float x, float y)
++{
++        for (int i = 0; i < (c->power ? 2 : 5); ++i) {
++                struct rectangle r = button_rect(c, i);
++                if (x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height)
++                        return i;
++        }
++        return -1;
++}
++
++static void
++label(cairo_t *cr, const char *text, int x, int y, int size)
++{
++        cairo_set_source_rgb(cr, .94, .96, .98);
++        cairo_select_font_face(cr, "DejaVu Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
++        cairo_set_font_size(cr, size);
++        cairo_move_to(cr, x, y);
++        cairo_show_text(cr, text);
++}
++
++static void
++draw(struct widget *widget, void *data)
++{
++        struct control *c = data;
++        struct rectangle area;
++        widget_get_allocation(widget, &area);
++        cairo_t *cr = widget_cairo_create(widget);
++        cairo_set_source_rgb(cr, .075, .11, .15);
++        cairo_rectangle(cr, area.x, area.y, area.width, area.height);
++        cairo_fill(cr);
++        char title[96];
++        if (c->power) snprintf(title, sizeof(title), "Выключить планшет?");
++        else snprintf(title, sizeof(title), "Яркость экрана   %d%%", (100 * c->value + c->max / 2) / c->max);
++        label(cr, title, area.x + 24, area.y + 45, 25);
++        if (c->error) label(cr, c->error, area.x + 24, area.y + 72, 16);
++        for (int i = 0; i < (c->power ? 2 : 5); ++i) {
++                struct rectangle r = button_rect(c, i);
++                bool selected = !c->power && i < 4 && c->value == (c->max * levels[i] + 50) / 100;
++                if (i == c->pressed || selected) cairo_set_source_rgb(cr, .07, .40, .42);
++                else if (c->power && i == 1) cairo_set_source_rgb(cr, .57, .22, .20);
++                else cairo_set_source_rgb(cr, .18, .25, .32);
++                cairo_rectangle(cr, r.x, r.y, r.width, r.height);
++                cairo_fill(cr);
++                char name[48];
++                if (c->power) snprintf(name, sizeof(name), "%s", i ? "Выключить" : "Отмена");
++                else if (i == 4) snprintf(name, sizeof(name), "Готово");
++                else snprintf(name, sizeof(name), "%d%%", levels[i]);
++                cairo_set_font_size(cr, 20);
++                cairo_text_extents_t ext;
++                cairo_text_extents(cr, name, &ext);
++                label(cr, name, r.x + (r.width - ext.width) / 2, r.y + 37, 20);
++        }
++        cairo_destroy(cr);
++}
++
++static void
++activate(struct control *c, int index)
++{
++        if (index < 0) return;
++        if (!c->power && index == 4) display_exit(c->display);
++        else if (c->power) {
++                if (!index) display_exit(c->display);
++                else {
++                        execl("/sbin/poweroff", "poweroff", (char *)NULL);
++                        c->error = "Не удалось выключить планшет";
++                }
++        } else {
++                int target = (c->max * levels[index] + 50) / 100;
++                if (!write_number("/sys/class/backlight/backlight/brightness", target)) {
++                        c->error = "Не удалось изменить яркость";
++                } else {
++                        c->value = target;
++                        if (write_number("/etc/digma-brightness.tmp", target) &&
++                            rename("/etc/digma-brightness.tmp", "/etc/digma-brightness") == 0)
++                                c->error = NULL;
++                        else c->error = "Не удалось сохранить яркость";
++                }
++        }
++}
++
++static void
++pressed(struct control *c, int index)
++{
++        c->pressed = index;
++        widget_schedule_redraw(c->widget);
++}
++
++static void
++pointer(struct widget *widget, struct input *input, uint32_t time, uint32_t button,
++        enum wl_pointer_button_state state, void *data)
++{
++        struct control *c = data;
++        int32_t x, y;
++        if (button != BTN_LEFT) return;
++        input_get_position(input, &x, &y);
++        int i = hit(c, x, y);
++        if (state == WL_POINTER_BUTTON_STATE_PRESSED) pressed(c, i);
++        else { if (c->pressed == i) activate(c, i); pressed(c, -1); }
++}
++
++static void
++touch(struct widget *widget, struct input *input, uint32_t serial, uint32_t time,
++      int32_t id, float x, float y, void *data)
++{
++        struct control *c = data;
++        if (c->touch_id < 0) {
++                c->touch_id = id;
++                pressed(c, hit(c, x, y));
++                if (!c->power && c->pressed >= 0 && c->pressed < 4)
++                        activate(c, c->pressed);
++        }
++}
++
++static void
++release(struct widget *widget, struct input *input, uint32_t serial, uint32_t time,
++        int32_t id, void *data)
++{
++        struct control *c = data;
++        float x, y;
++        if (c->touch_id != id) return;
++        input_get_touch(input, id, &x, &y);
++        if ((c->power || c->pressed == 4) && hit(c, x, y) == c->pressed)
++                activate(c, c->pressed);
++        c->touch_id = -1;
++        pressed(c, -1);
++}
++
++static void close_window(void *data) { display_exit(((struct control *)data)->display); }
++
++int main(int argc, char **argv)
++{
++        if (argc != 2 || (strcmp(argv[1], "brightness") && strcmp(argv[1], "power"))) return 1;
++        struct control c = { .power = !strcmp(argv[1], "power"), .touch_id = -1, .pressed = -1 };
++        int fd = open(c.power ? "/run/digma-power.lock" : "/run/digma-brightness.lock",
++                      O_CREAT | O_RDWR | O_CLOEXEC, 0600);
++        if (fd < 0 || flock(fd, LOCK_EX | LOCK_NB) < 0) return 1;
++        c.max = read_number("/sys/class/backlight/backlight/max_brightness");
++        c.value = read_number("/sys/class/backlight/backlight/brightness");
++        if (!c.power && (c.max < 1 || c.value < 0)) return 1;
++        c.display = display_create(&argc, argv);
++        if (!c.display) return 1;
++        c.window = window_create(c.display);
++        c.widget = window_frame_create(c.window, &c);
++        window_set_user_data(c.window, &c);
++        window_set_title(c.window, c.power ? "Питание" : "Яркость");
++        window_set_close_handler(c.window, close_window);
++        widget_set_redraw_handler(c.widget, draw);
++        widget_set_button_handler(c.widget, pointer);
++        widget_set_touch_down_handler(c.widget, touch);
++        widget_set_touch_up_handler(c.widget, release);
++        window_schedule_resize(c.window, 548, 235);
++        display_run(c.display);
++        widget_destroy(c.widget);
++        window_destroy(c.window);
++        display_destroy(c.display);
++        close(fd);
++        return 0;
++}
+--- /dev/null
++++ b/clients/digma-terminal-input.inc
+@@ -0,0 +1,63 @@
++/* Text-input-v1 support for the keyboard shipped with the desktop shell. */
++static struct zwp_text_input_manager_v1 *touch_input_manager;
++
++static void
++bind_text_input(struct display *display, uint32_t name, const char *interface,
++                uint32_t version, void *data)
++{
++        if (!strcmp(interface, "zwp_text_input_manager_v1"))
++                touch_input_manager = display_bind(display, name,
++                        &zwp_text_input_manager_v1_interface, 1);
++}
++
++static int
++touch_input_event(const void *impl, void *target, uint32_t opcode,
++                  const struct wl_message *message, union wl_argument *args)
++{
++        struct terminal *term = zwp_text_input_v1_get_user_data(target);
++        if (!strcmp(message->name, "commit_string")) {
++                const char *text = args[1].s;
++                if (text && *text)
++                        terminal_write(term, text, strlen(text));
++        } else if (!strcmp(message->name, "keysym") && term->input_seat) {
++                key_handler(term->window, term->input_seat, args[1].u, 0,
++                            args[2].u, args[3].u, term);
++        } else if (!strcmp(message->name, "leave")) {
++                term->input_seat = NULL;
++        }
++        return 0;
++}
++
++static void
++toggle_touch_keyboard(struct terminal *term, struct input *input)
++{
++        if (!touch_input_manager)
++                return;
++        if (!term->input_method) {
++                term->input_method =
++                        zwp_text_input_manager_v1_create_text_input(touch_input_manager);
++                wl_proxy_add_dispatcher((struct wl_proxy *)term->input_method,
++                                        touch_input_event, NULL, term);
++        }
++        if (term->input_seat) {
++                zwp_text_input_v1_hide_input_panel(term->input_method);
++                zwp_text_input_v1_deactivate(term->input_method,
++                                             input_get_seat(term->input_seat));
++                term->input_seat = NULL;
++                return;
++        }
++        term->input_seat = input;
++        zwp_text_input_v1_activate(term->input_method, input_get_seat(input),
++                                   window_get_wl_surface(term->window));
++        zwp_text_input_v1_set_content_type(term->input_method, 0,
++                                           ZWP_TEXT_INPUT_V1_CONTENT_PURPOSE_TERMINAL);
++        struct rectangle r;
++        widget_get_allocation(term->widget, &r);
++        zwp_text_input_v1_set_cursor_rectangle(term->input_method,
++                r.x + term->column * term->average_width,
++                r.y + term->row * term->extents.height,
++                term->average_width, term->extents.height);
++        zwp_text_input_v1_commit_state(term->input_method,
++                                      display_get_serial(term->display));
++        zwp_text_input_v1_show_input_panel(term->input_method);
++}
+--- a/clients/keyboard.c
++++ b/clients/keyboard.c
+@@ -47,6 +47,7 @@
+ 	struct zwp_input_method_context_v1 *context;
+ 	struct display *display;
+ 	struct output *output;
++	int output_width, key_width;
+ 	char *preedit_string;
+ 	uint32_t preedit_style;
+ 	struct {
+@@ -255,7 +256,7 @@
+ 	"incorrect"
+ };
+ 
+-static const double key_width = 60;
++static const int maximum_key_width = 60;
+ static const double key_height = 50;
+ 
+ enum keyboard_state {
+@@ -310,6 +311,7 @@
+ 	 unsigned int row,
+ 	 unsigned int col)
+ {
++	int key_width = keyboard->keyboard->key_width;
+ 	const char *label;
+ 	cairo_text_extents_t extents;
+ 
+@@ -358,9 +360,21 @@
+ }
+ 
+ static void
++resize_keyboard(struct virtual_keyboard *vk)
++{
++	const struct layout *layout = get_current_layout(vk);
++	int width = vk->output_width > 0 ? vk->output_width / (int)layout->columns : maximum_key_width;
++	vk->key_width = width < maximum_key_width ? width : maximum_key_width;
++	window_schedule_resize(vk->keyboard->window, layout->columns * vk->key_width,
++			       layout->rows * key_height);
++	widget_schedule_redraw(vk->keyboard->widget);
++}
++
++static void
+ redraw_handler(struct widget *widget, void *data)
+ {
+ 	struct keyboard *keyboard = data;
++	int key_width = keyboard->keyboard->key_width;
+ 	cairo_surface_t *surface;
+ 	struct rectangle allocation;
+ 	cairo_t *cr;
+@@ -554,8 +568,24 @@
+ 	xkb_mod_mask_t mod_mask = keyboard->state == KEYBOARD_STATE_DEFAULT ? 0 : keyboard->keyboard->keysym.shift_mask;
+ 	uint32_t key_state = (state == WL_POINTER_BUTTON_STATE_PRESSED) ? WL_KEYBOARD_KEY_STATE_PRESSED : WL_KEYBOARD_KEY_STATE_RELEASED;
+ 
+-	switch (key->key_type) {
+-		case keytype_default:
++	/* A terminal consumes individual characters directly into its PTY. */
++        if (keyboard->keyboard->content_purpose == ZWP_TEXT_INPUT_V1_CONTENT_PURPOSE_TERMINAL) {
++                struct virtual_keyboard *vk = keyboard->keyboard;
++                if (key->key_type == keytype_default || key->key_type == keytype_space) {
++                        if (state == WL_POINTER_BUTTON_STATE_PRESSED)
++                                zwp_input_method_context_v1_commit_string(vk->context, vk->serial,
++                                        key->key_type == keytype_space ? " " : label);
++                        return;
++                }
++                if (key->key_type == keytype_backspace) {
++                        zwp_input_method_context_v1_keysym(vk->context, vk->serial, time,
++                                                          XKB_KEY_BackSpace, key_state, 0);
++                        return;
++                }
++        }
++
++        switch (key->key_type) {
++                case keytype_default:
+ 			if (state != WL_POINTER_BUTTON_STATE_PRESSED)
+ 				break;
+ 
+@@ -670,6 +700,7 @@
+ 	       enum wl_pointer_button_state state, void *data)
+ {
+ 	struct keyboard *keyboard = data;
++	int key_width = keyboard->keyboard->key_width;
+ 	struct rectangle allocation;
+ 	int32_t x, y;
+ 	int row, col;
+@@ -706,6 +737,7 @@
+ 	      float x, float y, uint32_t state, void *data)
+ {
+ 	struct keyboard *keyboard = data;
++	int key_width = keyboard->keyboard->key_width;
+ 	struct rectangle allocation;
+ 	int row, col;
+ 	unsigned int i;
+@@ -824,9 +856,7 @@
+ 	if (keyboard->surrounding_text)
+ 		dbg("Surrounding text updated: %s\n", keyboard->surrounding_text);
+ 
+-	window_schedule_resize(keyboard->keyboard->window,
+-			       layout->columns * key_width,
+-			       layout->rows * key_height);
++	resize_keyboard(keyboard);
+ 
+ 	zwp_input_method_context_v1_language(context,
+ 					     keyboard->serial,
+@@ -905,9 +935,7 @@
+ 
+ 	layout = get_current_layout(keyboard);
+ 
+-	window_schedule_resize(keyboard->keyboard->window,
+-			       layout->columns * key_width,
+-			       layout->rows * key_height);
++	resize_keyboard(keyboard);
+ 
+ 	zwp_input_method_context_v1_language(context,
+ 					     keyboard->serial,
+@@ -979,6 +1007,16 @@
+ display_output_handler(struct output *output, void *data) {
+ 	struct virtual_keyboard *keyboard = data;
+ 	const char *type = getenv("WESTON_KEYBOARD_SURFACE_TYPE");
++	struct rectangle area;
++	output_get_allocation(output, &area);
++	if (keyboard->output_width && keyboard->output_width != area.width) {
++		/* The input panel is anchored at the bottom when it is mapped. */
++		struct wl_surface *surface = window_get_wl_surface(keyboard->keyboard->window);
++		wl_surface_attach(surface, NULL, 0, 0);
++		wl_surface_commit(surface);
++	}
++	keyboard->output_width = area.width;
++	resize_keyboard(keyboard);
+ 
+ 	if (type && strcasecmp("overlay", type) == 0) {
+ 		if (!keyboard->overlay)
+@@ -993,9 +1031,7 @@
+ keyboard_create(struct virtual_keyboard *virtual_keyboard)
+ {
+ 	struct keyboard *keyboard;
+-	const struct layout *layout;
+-
+-	layout = get_current_layout(virtual_keyboard);
++
+ 
+ 	keyboard = xzalloc(sizeof *keyboard);
+ 	keyboard->keyboard = virtual_keyboard;
+@@ -1018,9 +1054,7 @@
+ 	widget_set_touch_down_handler(keyboard->widget, touch_down_handler);
+ 	widget_set_touch_up_handler(keyboard->widget, touch_up_handler);
+ 
+-	window_schedule_resize(keyboard->window,
+-			       layout->columns * key_width,
+-			       layout->rows * key_height);
++	resize_keyboard(virtual_keyboard);
+ 
+ 	display_set_output_configure_handler(virtual_keyboard->display,
+ 					     display_output_handler);
+--- a/clients/meson.build
++++ b/clients/meson.build
+@@ -237,7 +237,7 @@
+ 	},
+ 	{
+ 		'name': 'terminal',
+-		'sources': [ 'terminal.c' ],
++		'sources': [ 'terminal.c', text_input_unstable_v1_client_protocol_h, text_input_unstable_v1_protocol_c ],
+ 		'deps': [ dep_toytoolkit ],
+ 	},
+ 	{
+@@ -376,6 +376,7 @@
+ 	)
+ 	env_modmap += 'weston-keyboard=@0@;'.format(exe_keyboard.full_path())
+ 
++	executable('digma-controls', 'digma-controls.c', include_directories: common_inc, dependencies: dep_toytoolkit, install: true)
+ 	exe_shell_desktop = executable(
+ 		'weston-desktop-shell',
+ 		'desktop-shell.c',
+--- a/clients/terminal.c
++++ b/clients/terminal.c
+@@ -49,6 +49,7 @@
+ #include "shared/helpers.h"
+ #include "shared/xalloc.h"
+ #include "window.h"
++#include "text-input-unstable-v1-client-protocol.h"
+ 
+ static bool option_fullscreen;
+ static bool option_maximize;
+@@ -432,6 +433,8 @@
+ };
+ 
+ struct terminal {
++	struct zwp_text_input_v1 *input_method;
++	struct input *input_seat;
+ 	struct window *window;
+ 	struct widget *widget;
+ 	struct display *display;
+@@ -2891,6 +2894,8 @@
+ 	window_schedule_redraw(window);
+ }
+ 
++#include "digma-terminal-input.inc"
++
+ static void
+ touch_down_handler(struct widget *widget, struct input *input,
+ 		uint32_t serial, uint32_t time, int32_t id,
+@@ -2898,8 +2903,10 @@
+ {
+ 	struct terminal *terminal = data;
+ 
+-	if (id == 0)
++	if (id == 0) {
++		toggle_touch_keyboard(terminal, input);
+ 		click_handler(widget, terminal, input, x, y, time);
++	}
+ }
+ 
+ static void
+@@ -3022,6 +3029,8 @@
+ static void
+ terminal_destroy(struct terminal *terminal)
+ {
++	if (terminal->input_method)
++		zwp_text_input_v1_destroy(terminal->input_method);
+ 	display_unwatch_fd(terminal->display, terminal->master);
+ 	close(terminal->master);
+ 
+@@ -3187,6 +3196,7 @@
+ 		return -1;
+ 	}
+ 
++	display_set_global_handler(d, bind_text_input);
+ 	wl_list_init(&terminal_list);
+ 	terminal = terminal_create(d);
+ 	if (terminal_run(terminal, option_shell))
+--- a/clients/window.c
++++ b/clients/window.c
+@@ -4383,7 +4383,11 @@
+ 	window->pending_allocation.width = width;
+ 	window->pending_allocation.height = height;
+ 
+-	if (window->min_allocation.width == 0) {
++	if (window->custom) {
++		/* Panels and backgrounds follow the output in both orientations. */
++		window->min_allocation.width = 1;
++		window->min_allocation.height = 1;
++	} else if (window->min_allocation.width == 0) {
+ 		if (width < min_width && window->frame)
+ 			window->min_allocation.width = min_width;
+ 		else
+@@ -5806,6 +5810,8 @@
+ {
+ 	struct output *output = data;
+ 
++	bool rotated = output->transform != transform;
++
+ 	output->allocation.x = x;
+ 	output->allocation.y = y;
+ 	output->transform = transform;
+@@ -5817,6 +5823,8 @@
+ 	if (output->model)
+ 		free(output->model);
+ 	output->model = strdup(model);
++	if (rotated && output->allocation.width && output->display->output_configure_handler)
++		output->display->output_configure_handler(output, output->display->user_data);
+ }
+ 
+ static void

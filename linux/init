@@ -1,0 +1,44 @@
+#!/bin/sh
+export PATH=/bin
+mount -t devtmpfs devtmpfs /dev || exit 1
+mount -t proc proc /proc || exit 1
+mount -t sysfs sysfs /sys || exit 1
+echo "DIGMA-LINUX-01 init started" >/dev/kmsg
+
+usb_console() {
+    mount -t configfs configfs /config || return 1
+    cd /config/usb_gadget || return 1
+    mkdir digma && cd digma || return 1
+    echo 0x1d6b >idVendor && echo 0x0104 >idProduct || return 1
+    echo 0x02 >bDeviceClass || return 1
+    mkdir -p strings/0x409 configs/c.1/strings/0x409 || return 1
+    echo DIGMA-LINUX-01 >strings/0x409/serialnumber
+    echo DIGMA >strings/0x409/manufacturer
+    echo 'Optima Linux console' >strings/0x409/product
+    echo 'CDC ACM' >configs/c.1/strings/0x409/configuration
+    mkdir functions/acm.usb0 || return 1
+    ln -s functions/acm.usb0 configs/c.1/ || return 1
+    tries=0
+    while test "$tries" -lt 30; do
+        for udc in /sys/class/udc/*; do
+            test -e "$udc" && echo "${udc##*/}" >UDC && return 0
+        done
+        sleep 1
+        tries=$((tries + 1))
+    done
+    return 1
+}
+
+if usb_console; then
+    cd /
+    while :; do
+        setsid -c /bin/session </dev/ttyGS0 >/dev/ttyGS0 2>&1
+        sleep 1
+    done
+fi
+echo 'DIGMA-LINUX-01 USB setup failed' >/dev/kmsg
+cd /
+while :; do
+    setsid /bin/sh -c 'exec /bin/busybox cttyhack /bin/session' </dev/console >/dev/console 2>&1
+    sleep 1
+done

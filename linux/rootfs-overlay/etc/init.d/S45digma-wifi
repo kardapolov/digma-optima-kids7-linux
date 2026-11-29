@@ -1,0 +1,33 @@
+#!/bin/sh
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+config=/etc/wpa_supplicant/digma.conf
+case "$1" in
+    start)
+        [ -s "$config" ] || exit 0
+        [ -d /sys/module/8723cs ] || insmod /lib/modules/4.4.103/extra/8723cs.ko || exit 1
+        tries=0
+        while [ ! -d /sys/class/net/wlan0 ] && [ "$tries" -lt 10 ]; do
+            sleep 1
+            tries=$((tries + 1))
+        done
+        ip link set wlan0 up || exit 1
+        if ! wpa_cli -p /run/wpa_supplicant -i wlan0 ping 2>/dev/null | grep -qx PONG; then
+            wpa_supplicant -B -P /run/digma-wpa.pid -i wlan0 -D nl80211,wext -c "$config" || exit 1
+        fi
+        if ! [ -r /run/digma-dhcp.pid ] || ! kill -0 "$(cat /run/digma-dhcp.pid)" 2>/dev/null; then
+            udhcpc -i wlan0 -b -t 1 -T 2 -A 5 -p /run/digma-dhcp.pid
+        fi
+        ;;
+    stop)
+        for file in /run/digma-dhcp.pid /run/digma-wpa.pid; do
+            if [ -s "$file" ]; then
+                kill "$(cat "$file")" 2>/dev/null || :
+                rm -f "$file"
+            fi
+        done
+        [ ! -d /sys/class/net/wlan0 ] || ip link set wlan0 down
+        ;;
+    restart)
+        "$0" stop && "$0" start
+        ;;
+esac

@@ -1,0 +1,10 @@
+#!/bin/sh
+export HOME=/root
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export XDG_RUNTIME_DIR=/run/digma-wayland
+export WAYLAND_DISPLAY=wayland-0
+export PS1='digma-sd# '
+cd /root || cd /
+echo DIGMA-BUILDROOT-SD-01
+uname -a
+exec /bin/sh -i

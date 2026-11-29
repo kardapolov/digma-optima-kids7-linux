@@ -1,0 +1,26 @@
+# Sourced by PID 1 after the Rockchip USB console is ready.
+echo DIGMA-SD-INIT-01 >/dev/kmsg
+root=/tmp/sdroot
+mkdir -p "$root" || return 1
+tries=0
+while [ ! -b /dev/mmcblk0p1 ] && [ "$tries" -lt 20 ]; do
+    sleep 1
+    tries=$((tries + 1))
+done
+[ "$(cat /sys/class/block/mmcblk0/device/type)" = SD ] || return 1
+mount -t ext4 -o ro /dev/mmcblk0p1 "$root" || return 1
+if [ "$(cat "$root/etc/digma-sd-id")" != TS7203RW-BUILDROOT-01 ] || [ ! -x "$root/sbin/init" ]; then
+    /bin/busybox umount "$root"
+    return 1
+fi
+mount -o remount,rw "$root" || { /bin/busybox umount "$root"; return 1; }
+moved=
+for fs in config sys proc dev; do
+    if ! mount -o move "/$fs" "$root/$fs"; then
+        for old in $moved; do mount -o move "$root/$old" "/$old"; done
+        /bin/busybox umount "$root"
+        return 1
+    fi
+    moved="$fs $moved"
+done
+exec /bin/busybox switch_root "$root" /sbin/init

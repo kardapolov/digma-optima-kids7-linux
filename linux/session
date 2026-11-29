@@ -1,0 +1,6 @@
+#!/bin/sh
+echo DIGMA-LINUX-01
+uname -a
+cat /proc/cpuinfo
+export PS1='digma-linux# '
+exec /bin/sh -i

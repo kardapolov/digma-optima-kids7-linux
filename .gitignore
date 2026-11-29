@@ -1,0 +1,9 @@
+/build/
+/stock/
+/out/
+/downloads/
+/backups/
+__pycache__/
+*.img
+*.zip
+*.deb

@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+export PATH=/sbin:/usr/sbin:/bin:/usr/bin
+if [ ! -d /sys/module/8723cs ]; then
+    insmod /lib/modules/4.4.103/extra/8723cs.ko
+fi
+tries=0
+while [ ! -d /sys/class/net/wlan0 ] && [ "$tries" -lt 10 ]; do
+    sleep 1
+    tries=$((tries + 1))
+done
+ip link set wlan0 up
+exec iwlist wlan0 scan
