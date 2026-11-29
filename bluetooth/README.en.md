@@ -6,7 +6,7 @@ The onboard controller identifies as RTL8703BS. After the factory firmware loads
 
 | Tested on this unit | Result |
 |---|---|
-| Galaxy Buds Core playback | Audible sound confirmed using A2DP, SBC, 44.1 kHz and two channels. |
+| Galaxy Buds Core playback | Audible sound confirmed using A2DP, SBC, 44.1 kHz and two channels. The pairing key persisted on microSD. After restarting the service and controller, the earbuds reconnected without pairing again. |
 | Galaxy Buds Core microphone | HFP-AG offers 8 kHz CVSD. The controller rejected eSCO setup with status 0x09. No microphone samples were received. |
 | A4Tech FB10C | Windows identified the tested mouse as BTHLE. The DIGMA controller reported LMP 4 and no LE support. The mouse did not appear during discovery. |
 | Oklick 845M | The keyboard entered pairing mode. Its name was not found during the test. Typing over Bluetooth remains unverified. |

@@ -6,7 +6,7 @@
 
 | 实测项目 | 结果 |
 |---|---|
-| Galaxy Buds Core 播放 | 已听到声音。使用 A2DP、SBC、44.1 kHz、双声道。 |
+| Galaxy Buds Core 播放 | 已听到声音。使用 A2DP、SBC、44.1 kHz、双声道。配对密钥已保存在 microSD 上。重启蓝牙服务和控制器后，耳机成功重新连接，无需再次配对。 |
 | Galaxy Buds Core 麦克风 | HFP-AG 提供 8 kHz CVSD。控制器拒绝建立 eSCO 连接，状态码为 0x09。尚未收到麦克风采样数据。 |
 | A4Tech FB10C | Windows 将这只鼠标识别为 BTHLE。DIGMA 控制器报告 LMP 版本为 4，不支持 LE。扫描时未发现该鼠标。 |
 | Oklick 845M | 键盘已进入配对模式。测试期间未扫描到相应名称，尚未验证蓝牙输入。 |
