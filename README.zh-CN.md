@@ -14,6 +14,7 @@
 |---|---|
 | 显示与输入 | LVDS 屏幕分辨率为 1024×600。已验证 GSLX680 单点触控、屏幕键盘和背光调节。SC7A20 加速度计驱动屏幕自动旋转。在竖屏下用屏幕键盘输入 `uname`，终端返回 `Linux`。 |
 | 网络 | 已验证 2.4 GHz Wi-Fi、WPA2、DHCP、TLS、SSH 公钥登录和 SFTP 文件传输。 |
+| 终端 | 输入 `mc` 打开 Midnight Commander 双栏文件管理器，按 F10 退出。输入 `python3` 进入 Python 交互环境。在平板上可用 `ssh user@host` 登录其他计算机，或用 `sftp user@host` 传输文件。 |
 | USB 与电源 | 已验证 CDC ACM 串口控制台、电池状态读取、正常关机和电池供电冷启动。 |
 | 内置麦克风 | 已用拍手声验证。`digma_mic` 输入自动选择 Main Mic，取 RK312x 编解码器的右声道。运行 `arecord -D digma_mic -f S16_LE -r 16000 -c 1 -d 5 mic.wav` 可录制 5 秒单声道 WAV。 |
 | 蓝牙 | RTL8703BS 通过 ttyS1 上的 H5 协议响应。原厂固件已加载到控制器 RAM，实验性传输桥已成功注册 hci0。Galaxy Buds Core 已实测可通过 A2DP/SBC 播放立体声。HFP 麦克风尚未取得音频数据。内置控制器报告支持 BR/EDR，不支持 LE。[蓝牙使用说明](bluetooth/README.zh-CN.md)。 |
