@@ -1,0 +1,24 @@
+--- a/clients/desktop-shell.c
++++ b/clients/desktop-shell.c
+@@ -642,9 +642,20 @@
+ 			widget_set_allocation(panel->clock->widget, 0, 0, 0, 0);
+ 		return;
+ 	}
++	int spacing = 12;
++	if (horizontal && !wl_list_empty(&panel->launcher_list)) {
++		int icons_width = 0;
++		int count = 0;
++
++		wl_list_for_each(launcher, &panel->launcher_list, link) {
++			icons_width += MAX(height, cairo_image_surface_get_width(launcher->icon));
++			count++;
++		}
++		spacing = MAX(0, MIN(spacing, (width - first_pad_w - icons_width) / count));
++	}
+ 	wl_list_for_each(launcher, &panel->launcher_list, link) {
+ 		if (horizontal)
+-			w = MAX(height, cairo_image_surface_get_width(launcher->icon) + 12);
++			w = MAX(height, cairo_image_surface_get_width(launcher->icon) + spacing);
+ 		widget_set_allocation(launcher->widget, x, y,
+ 				      w + first_pad_w + 1, h + first_pad_h + 1);
+ 		if (horizontal)
