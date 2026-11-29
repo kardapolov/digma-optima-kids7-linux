@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Brightness
+Name[ru]=Яркость
+Name[zh_CN]=亮度
+Icon=/usr/share/digma/apps/brightness.png
+TryExec=/usr/bin/digma-controls
+Exec=/usr/bin/digma-controls brightness
+Terminal=false

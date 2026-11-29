@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=SFTP
+Name[ru]=SFTP
+Name[zh_CN]=SFTP
+Icon=/usr/share/digma/apps/sftp.png
+TryExec=/usr/bin/sftp
+Exec=/usr/bin/weston-terminal --maximized --font-size=14 "--title=SFTP" --shell=/usr/bin/digma-sftp
+Terminal=false

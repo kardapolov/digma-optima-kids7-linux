@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Midnight Commander
+Name[ru]=Midnight Commander
+Name[zh_CN]=Midnight Commander
+Icon=/usr/share/digma/apps/files.png
+TryExec=/usr/bin/mc
+Exec=/usr/bin/weston-terminal --maximized --font-size=14 "--title=Midnight Commander" --shell=/usr/bin/mc
+Terminal=false

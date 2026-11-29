@@ -18,6 +18,8 @@ if test -x "$staging/usr/bin/weston"; then
 fi
 install -D -m 644 "$project/build/buildroot/8723cs.ko" "$staging/lib/modules/4.4.103/extra/8723cs.ko"
 chmod 755 "$staging/usr/bin/digma-wifi-scan"
+chmod 755 "$staging/usr/bin/digma-connect"
+ln -sf digma-connect "$staging/usr/bin/digma-sftp"
 chmod 755 "$staging/etc/init.d/S45digma-wifi"
 if test -x "$staging/usr/sbin/sshd"; then
     if grep -Eq '^(digma:|[^:]+:[^:]*:1000:)' "$staging/etc/passwd" "$staging/etc/group"; then

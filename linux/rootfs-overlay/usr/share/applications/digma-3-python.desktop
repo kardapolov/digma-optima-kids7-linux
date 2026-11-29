@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Python 3
+Name[ru]=Python 3
+Name[zh_CN]=Python 3
+Icon=/usr/share/digma/apps/python.png
+TryExec=/usr/bin/python3
+Exec=/usr/bin/weston-terminal --maximized --font-size=14 "--title=Python 3" --shell=/usr/bin/python3
+Terminal=false

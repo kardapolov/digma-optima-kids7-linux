@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=SSH
+Name[ru]=SSH
+Name[zh_CN]=SSH
+Icon=/usr/share/digma/apps/ssh.png
+TryExec=/usr/bin/ssh
+Exec=/usr/bin/weston-terminal --maximized --font-size=14 "--title=SSH" --shell=/usr/bin/digma-connect
+Terminal=false

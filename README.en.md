@@ -4,9 +4,13 @@
 
 The TS7203RW with board YK86VW-3126C-V1.0 and an RK3126C cold-boots from microSD to a Weston 14.0.1 touch desktop. Its factory U-Boot loads kernel 4.4.103 #23 and an initramfs from the card. Buildroot 2025.02.20 mounts the card’s ext4 partition as root. Shut down, remove the card and press Power to boot Android.
 
-![Weston desktop on the tablet](docs/desktop.png)
+![Start and the open windows on the tablet](docs/desktop.png)
 
-Tap **Окна** (Windows) on the top panel, then tap a title to return to that session. A ↓ marks a minimized window. When there are more titles than fit on the panel, tap the page counter to see the next page.
+Tap the four-square **Start** icon at the top left. Choose Terminal, Midnight Commander, the editor, Python, SSH or SFTP, or open the brightness and power controls.
+
+![Programs menu](docs/programs.png)
+
+Open windows appear to the right of Start. Tap a title to switch to that window. A ↓ marks a minimized window. If the titles span multiple pages, tap the page counter on the right.
 
 ## Hardware tested
 

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Text editor
+Name[ru]=Редактор
+Name[zh_CN]=文本编辑器
+Icon=/usr/share/digma/apps/editor.png
+TryExec=/usr/bin/mcedit
+Exec=/usr/bin/weston-terminal --maximized --font-size=14 "--title=Редактор" --shell=/usr/bin/mcedit
+Terminal=false

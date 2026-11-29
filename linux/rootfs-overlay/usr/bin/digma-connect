@@ -1,0 +1,12 @@
+#!/bin/sh
+case "${0##*/}" in
+    digma-sftp) client=sftp ;;
+    *) client=ssh ;;
+esac
+printf '%s\n' "$client" 'Введите адрес (user@host):'
+IFS= read -r address && [ -n "$address" ] || exit 0
+"$client" -- "$address"
+result=$?
+printf '\nEnter — закрыть окно.\n'
+IFS= read -r unused
+exit "$result"

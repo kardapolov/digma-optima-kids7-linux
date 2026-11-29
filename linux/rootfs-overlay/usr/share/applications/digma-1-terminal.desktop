@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Terminal
+Name[ru]=Терминал
+Name[zh_CN]=终端
+Icon=/usr/share/digma/apps/terminal.png
+TryExec=/usr/bin/weston-terminal
+Exec=/usr/bin/weston-terminal --maximized --font-size=14 "--title=Терминал"
+Terminal=false

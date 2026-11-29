@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Power
+Name[ru]=Питание
+Name[zh_CN]=电源
+Icon=/usr/share/digma/apps/power.png
+TryExec=/usr/bin/digma-controls
+Exec=/usr/bin/digma-controls power
+Terminal=false

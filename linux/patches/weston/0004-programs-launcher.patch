@@ -1,0 +1,783 @@
+--- a/clients/desktop-shell.c
++++ b/clients/desktop-shell.c
+@@ -69,7 +69,6 @@
+ 
+ struct desktop {
+ 	uint32_t picker_cookie;
+-	struct panel *picker;
+ 	struct display *display;
+ 	struct weston_desktop_shell *shell;
+ 	struct unlock_dialog *unlock_dialog;
+@@ -103,7 +102,11 @@
+ struct panel {
+ 	struct surface base;
+ 	struct desktop *desktop;
+-	struct wl_array windows;
++	struct wl_array windows, incoming;
++	struct toytimer refresh;
++	struct wl_callback *snapshot;
++	uint32_t cookie;
++	int tasks_begin;
+ 	int page, touch_id, pressed;
+ 
+ 	struct output *owner;
+@@ -217,18 +220,17 @@
+ 	}
+ }
+ 
+-static void
+-panel_toggle_windows(struct panel *panel);
+-
+-static void
+-panel_launcher_activate(struct panel_launcher *widget)
++static bool focus_programs(struct panel *panel, struct input *input);
++
++static void
++panel_launcher_activate(struct panel_launcher *widget, struct input *input)
+ {
+ 	pid_t pid;
+ 
+-	if (strcmp(widget->path, "digma:windows") == 0) {
+-		panel_toggle_windows(widget->panel);
++	if (!strcmp(widget->path, "/usr/bin/digma-programs") && input &&
++	    focus_programs(widget->panel, input))
+ 		return;
+-	}
++
+ 	pid = fork();
+ 	if (pid < 0) {
+ 		fprintf(stderr, "fork failed: %s\n", strerror(errno));
+@@ -255,8 +257,6 @@
+ 	struct rectangle allocation;
+ 	cairo_t *cr;
+ 
+-	if (launcher->panel->desktop->picker == launcher->panel)
+-		return;
+ 	cr = widget_cairo_create(launcher->panel->widget);
+ 
+ 	widget_get_allocation(widget, &allocation);
+@@ -309,66 +309,94 @@
+ 	bool minimized;
+ };
+ 
+-/* Each page reserves two thumb-sized cells for paging and dismissal. */
+-static int
+-picker_page_size(int width)
+-{
+-	return MAX(1, (width - 160) / 170);
+-}
+-
+-static int
+-picker_count(struct panel *panel)
+-{
+-	return panel->windows.size / sizeof(struct window_item);
+-}
+-
+-static void
+-picker_cell(cairo_t *cr, int x, int width, int height, const char *text)
++static bool
++focus_programs(struct panel *panel, struct input *input)
++{
++	struct window_item *item;
++	wl_array_for_each(item, &panel->windows) {
++		if (!strcmp(item->title, "Программы")) {
++			weston_desktop_shell_activate_window(panel->desktop->shell,
++							     item->id, input_get_seat(input));
++			return true;
++		}
++	}
++	return false;
++}
++
++struct task_layout {
++	int first, width, per_page, pages;
++};
++
++static struct task_layout
++task_layout(struct panel *panel)
++{
++	struct rectangle r;
++	widget_get_allocation(panel->widget, &r);
++	int first = panel->tasks_begin;
++	int available = MAX(1, r.width - first);
++	int count = panel->windows.size / sizeof(struct window_item);
++	int per_page = MAX(1, available / 125);
++	bool overflow = count > per_page;
++	if (overflow)
++		per_page = MAX(1, (available - 64) / 125);
++	int cols = MAX(1, MIN(count, per_page));
++	int width = MAX(1, MIN(215, (available - (overflow ? 64 : 0)) / cols));
++	return (struct task_layout){first, width, per_page, MAX(1,(count + per_page - 1) / per_page)};
++}
++
++static void
++task_cell(cairo_t *cr, int x, int width, int height, const char *text, bool minimized)
+ {
+ 	cairo_save(cr);
+-	cairo_set_source_rgb(cr, .18, .26, .32);
+-	cairo_rectangle(cr, x + 3, 6, width - 6, height - 12);
++	cairo_set_source_rgb(cr, .15, .23, .29);
++	cairo_rectangle(cr, x + 2, 8, width - 4, height - 16);
+ 	cairo_fill(cr);
+-	cairo_rectangle(cr, x + 8, 6, width - 16, height - 12);
++	if (!minimized) {
++		cairo_set_source_rgb(cr, .34, .68, .70);
++		cairo_rectangle(cr, x + 10, height - 11, width - 20, 2);
++		cairo_fill(cr);
++	}
++	cairo_rectangle(cr, x + 9, 8, width - 18, height - 16);
+ 	cairo_clip(cr);
+-	cairo_set_source_rgb(cr, .96, .98, 1);
++	cairo_set_source_rgb(cr, .93, .96, .98);
+ 	cairo_set_font_size(cr, 17);
+-	cairo_move_to(cr, x + 9, height / 2 + 6);
++	cairo_move_to(cr, x + 10, height / 2 + 6);
+ 	cairo_show_text(cr, text);
+ 	cairo_restore(cr);
+ }
+ 
+ static void
+-picker_draw(struct panel *panel, cairo_t *cr)
++taskbar_draw(struct panel *panel, cairo_t *cr)
+ {
+ 	struct rectangle r;
+ 	widget_get_allocation(panel->widget, &r);
+-	int per_page = picker_page_size(r.width);
+-	int cell = (r.width - 160) / per_page;
++	struct task_layout t = task_layout(panel);
+ 	struct window_item *items = panel->windows.data;
+-	int count = picker_count(panel);
+-	panel->page = MIN(panel->page, MAX(0, count - 1) / per_page);
+-	for (int col = 0; col < per_page; col++) {
+-		int index = panel->page * per_page + col;
+-		if (index >= count)
+-			break;
++	int count = panel->windows.size / sizeof *items;
++	panel->page = MIN(panel->page, t.pages - 1);
++	for (int i = 0; i < t.per_page; i++) {
++		int pos = panel->page * t.per_page + i;
++		if (pos >= count) break;
++		const char *title = items[pos].title;
++		if (!strcmp(title, "Wayland Terminal")) title = "Терминал";
+ 		char *label;
+-		if (asprintf(&label, "%u · %s%s", items[index].id,
+-			     items[index].minimized ? "↓ " : "", items[index].title) >= 0) {
+-			picker_cell(cr, col * cell, cell, r.height, label);
++		bool duplicate = false;
++		for (int j = 0; j < count; j++)
++			if (j != pos && !strcmp(items[j].title, items[pos].title)) duplicate = true;
++		int len = duplicate ? asprintf(&label, "%s%u · %s", items[pos].minimized ? "↓ " : "", items[pos].id, title)
++				    : asprintf(&label, "%s%s", items[pos].minimized ? "↓ " : "", title);
++		if (len >= 0) {
++			task_cell(cr, t.first + i * t.width, t.width, r.height, label, items[pos].minimized);
+ 			free(label);
+ 		}
+ 	}
+-	if (!count)
+-		picker_cell(cr, 0, r.width - 160, r.height, "Нет открытых окон");
+-	if (count > per_page) {
++	if (t.pages > 1) {
+ 		char pages[32];
+-		snprintf(pages, sizeof pages, "%d/%d ›", panel->page + 1,
+-			 (count + per_page - 1) / per_page);
+-		picker_cell(cr, r.width - 160, 80, r.height, pages);
+-	}
+-	picker_cell(cr, r.width - 80, 80, r.height, "Назад");
+-}
++		snprintf(pages,sizeof pages,"%d/%d ›",panel->page+1,t.pages);
++		task_cell(cr, r.width - 64, 64, r.height, pages, true);
++	}
++}
++
+ 
+ static void
+ panel_redraw_handler(struct widget *widget, void *data)
+@@ -381,8 +409,7 @@
+ 	cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
+ 	set_hex_color(cr, panel->color);
+ 	cairo_paint(cr);
+-	if (panel->desktop->picker == panel)
+-		picker_draw(panel, cr);
++	taskbar_draw(panel, cr);
+ 
+ 	cairo_destroy(cr);
+ 	surface = window_get_surface(panel->window);
+@@ -425,7 +452,7 @@
+ 	launcher = widget_get_user_data(widget);
+ 	widget_schedule_redraw(widget);
+ 	if (state == WL_POINTER_BUTTON_STATE_RELEASED)
+-		panel_launcher_activate(launcher);
++		panel_launcher_activate(launcher, input);
+ 
+ }
+ 
+@@ -451,7 +478,7 @@
+ 	launcher = widget_get_user_data(widget);
+ 	launcher->focused = 0;
+ 	widget_schedule_redraw(widget);
+-	panel_launcher_activate(launcher);
++	panel_launcher_activate(launcher, input);
+ }
+ 
+ static void
+@@ -485,7 +512,7 @@
+ 	struct panel_launcher *launcher;
+ 
+ 	launcher = widget_get_user_data(widget);
+-	panel_launcher_activate(launcher);
++	panel_launcher_activate(launcher, NULL);
+ }
+ 
+ static void
+@@ -501,7 +528,7 @@
+ 	launcher = widget_get_user_data(widget);
+ 
+ 	if (state == ZWP_TABLET_TOOL_V2_BUTTON_STATE_RELEASED)
+-		panel_launcher_activate(launcher);
++		panel_launcher_activate(launcher, NULL);
+ }
+ 
+ static int clock_timer_reset(struct panel_clock *clock);
+@@ -635,13 +662,6 @@
+ 	int first_pad_h = horizontal ? 0 : DEFAULT_SPACING / 2;
+ 	int first_pad_w = horizontal ? DEFAULT_SPACING / 2 : 0;
+ 
+-	if (panel->desktop->picker == panel) {
+-		wl_list_for_each(launcher, &panel->launcher_list, link)
+-			widget_set_allocation(launcher->widget, 0, 0, 0, 0);
+-		if (panel->clock)
+-			widget_set_allocation(panel->clock->widget, 0, 0, 0, 0);
+-		return;
+-	}
+ 	int spacing = 12;
+ 	if (horizontal && !wl_list_empty(&panel->launcher_list)) {
+ 		int icons_width = 0;
+@@ -665,6 +685,7 @@
+ 		first_pad_h = first_pad_w = 0;
+ 	}
+ 
++	panel->tasks_begin = x + 4;
+ 	if (panel->clock_format == CLOCK_FORMAT_SECONDS)
+ 		w = 170;
+ 	else /* CLOCK_FORMAT_MINUTES and 24H versions */
+@@ -683,81 +704,81 @@
+ }
+ 
+ static void
+-picker_reset(struct panel *panel)
++clear_windows(struct wl_array *windows)
+ {
+ 	struct window_item *item;
+-	wl_array_for_each(item, &panel->windows)
+-		free(item->title);
+-	wl_array_release(&panel->windows);
+-	wl_array_init(&panel->windows);
+-	panel->page = 0;
+-	panel->touch_id = panel->pressed = -1;
+-}
+-
+-static void
+-picker_layout(struct panel *panel)
+-{
+-	struct rectangle r;
+-	widget_get_allocation(panel->widget, &r);
+-	panel_resize_handler(panel->widget, r.width, r.height, panel);
+-	widget_schedule_redraw(panel->widget);
+-}
+-
+-static void
+-panel_toggle_windows(struct panel *panel)
+-{
++	wl_array_for_each(item, windows) free(item->title);
++	wl_array_release(windows);
++	wl_array_init(windows);
++}
++
++static void
++snapshot_done(void *data, struct wl_callback *cb, uint32_t serial)
++{
++	struct panel *panel = data;
++	wl_callback_destroy(cb);
++	panel->snapshot = NULL;
++	bool changed = panel->incoming.size != panel->windows.size;
++	struct window_item *old = panel->windows.data, *fresh = panel->incoming.data;
++	for (size_t i = 0; !changed && i < panel->windows.size / sizeof *old; i++) {
++		changed = old[i].id != fresh[i].id || old[i].minimized != fresh[i].minimized ||
++			  strcmp(old[i].title, fresh[i].title);
++	}
++	if (changed) {
++		clear_windows(&panel->windows);
++		panel->windows = panel->incoming;
++		wl_array_init(&panel->incoming);
++		panel->pressed = -1;
++		widget_schedule_redraw(panel->widget);
++	} else {
++		clear_windows(&panel->incoming);
++	}
++	toytimer_arm_once_usec(&panel->refresh, 900000);
++}
++
++static const struct wl_callback_listener snapshot_listener = { snapshot_done };
++
++static void
++request_windows(struct toytimer *timer)
++{
++	struct panel *panel = container_of(timer, struct panel, refresh);
+ 	struct desktop *desktop = panel->desktop;
+-	struct panel *previous = desktop->picker;
+-	if (previous) {
+-		desktop->picker = NULL;
+-		picker_reset(previous);
+-		picker_layout(previous);
+-	}
+-	if (previous == panel || weston_desktop_shell_get_version(desktop->shell) < 2)
++	if (weston_desktop_shell_get_version(desktop->shell) < 2)
+ 		return;
+-	desktop->picker = panel;
+-	weston_desktop_shell_list_windows(desktop->shell, ++desktop->picker_cookie);
+-	picker_layout(panel);
++	panel->cookie = ++desktop->picker_cookie;
++	weston_desktop_shell_list_windows(desktop->shell, panel->cookie);
++	panel->snapshot = wl_display_sync(display_get_display(desktop->display));
++	wl_callback_add_listener(panel->snapshot, &snapshot_listener, panel);
+ }
+ 
+ static int
+ picker_hit(struct panel *panel, int x, int y)
+ {
+ 	struct rectangle r;
+-	widget_get_allocation(panel->widget, &r);
+-	if (panel->desktop->picker != panel || x < 0 || x >= r.width ||
+-	    y < 0 || y >= r.height || r.width <= 160)
+-		return -1;
+-	int per_page = picker_page_size(r.width);
+-	if (x >= r.width - 80)
+-		return 0;
+-	if (x >= r.width - 160)
+-		return picker_count(panel) > per_page ? 1 : -1;
+-	int col = x / ((r.width - 160) / per_page);
+-	int index = panel->page * per_page + col;
+-	return col < per_page && index < picker_count(panel) ? 2 + index : -1;
++	widget_get_allocation(panel->widget,&r);
++	struct task_layout t = task_layout(panel);
++	if (x < t.first || x >= r.width || y < 0 || y >= r.height) return -1;
++	if (t.pages > 1 && x >= r.width - 64) return 0;
++	int col = (x - t.first) / t.width;
++	int pos = panel->page * t.per_page + col;
++	int count = panel->windows.size / sizeof(struct window_item);
++	return col < t.per_page && pos < count ? 1 + pos : -1;
+ }
+ 
+ static void
+ picker_choose(struct panel *panel, struct input *input, int hit)
+ {
+-	if (hit < 0)
+-		return;
+-	if (hit == 1) {
+-		struct rectangle r;
+-		widget_get_allocation(panel->widget, &r);
+-		int per_page = picker_page_size(r.width);
+-		panel->page = (panel->page + 1) % ((picker_count(panel) + per_page - 1) / per_page);
++	if (hit < 0) return;
++	if (!hit) {
++		panel->page = (panel->page + 1) % task_layout(panel).pages;
+ 		widget_schedule_redraw(panel->widget);
+-		return;
+-	}
+-	if (hit >= 2) {
++	} else {
+ 		struct window_item *items = panel->windows.data;
+-		weston_desktop_shell_activate_window(panel->desktop->shell,
+-						     items[hit - 2].id, input_get_seat(input));
+-	}
+-	panel_toggle_windows(panel);
+-}
++		weston_desktop_shell_activate_window(panel->desktop->shell, items[hit-1].id,
++						     input_get_seat(input));
++	}
++}
++
+ 
+ static void
+ picker_button(struct widget *widget, struct input *input, uint32_t time,
+@@ -782,7 +803,7 @@
+ 	     int32_t id, float x, float y, void *data)
+ {
+ 	struct panel *panel = data;
+-	if (panel->touch_id == -1 && panel->desktop->picker == panel) {
++	if (panel->touch_id == -1) {
+ 		panel->touch_id = id;
+ 		panel->pressed = picker_hit(panel, x, y);
+ 	}
+@@ -880,9 +901,11 @@
+ 	struct panel_launcher *tmp;
+ 	struct panel_launcher *launcher;
+ 
+-	if (panel->desktop->picker == panel)
+-		panel->desktop->picker = NULL;
+-	picker_reset(panel);
++	toytimer_fini(&panel->refresh);
++	if (panel->snapshot)
++		wl_callback_destroy(panel->snapshot);
++	clear_windows(&panel->windows);
++	clear_windows(&panel->incoming);
+ 	if (panel->clock)
+ 		panel_destroy_clock(panel->clock);
+ 
+@@ -905,6 +928,9 @@
+ 
+ 	panel->desktop = desktop;
+ 	wl_array_init(&panel->windows);
++	wl_array_init(&panel->incoming);
++	toytimer_init(&panel->refresh, CLOCK_MONOTONIC, desktop->display, request_windows);
++	toytimer_arm_once_usec(&panel->refresh, 1000);
+ 	panel->touch_id = panel->pressed = -1;
+ 	panel->owner = output;
+ 	panel->base.configure = panel_configure;
+@@ -1399,15 +1425,18 @@
+ 		    uint32_t cookie, uint32_t id, const char *title, uint32_t minimized)
+ {
+ 	struct desktop *desktop = data;
+-	struct panel *panel = desktop->picker;
+-	if (!panel || cookie != desktop->picker_cookie)
+-		return;
+-	struct window_item *item = wl_array_add(&panel->windows, sizeof *item);
+-	abort_oom_if_null(item);
+-	item->id = id;
+-	item->title = xstrdup(*title ? title : "Окно");
+-	item->minimized = minimized;
+-	widget_schedule_redraw(panel->widget);
++	struct output *out;
++	wl_list_for_each(out, &desktop->outputs, link) {
++		struct panel *panel = out->panel;
++		if (!panel || !panel->snapshot || panel->cookie != cookie)
++			continue;
++		struct window_item *item = wl_array_add(&panel->incoming, sizeof *item);
++		abort_oom_if_null(item);
++		item->id = id;
++		item->title = xstrdup(*title ? title : "Окно");
++		item->minimized = minimized;
++		break;
++	}
+ }
+ 
+ static const struct weston_desktop_shell_listener listener = {
+--- a/clients/terminal.c
++++ b/clients/terminal.c
+@@ -57,6 +57,7 @@
+ static int option_font_size;
+ static char *option_term;
+ static char *option_shell;
++static char *option_title;
+ 
+ static struct wl_list terminal_list;
+ 
+@@ -2954,7 +2955,7 @@
+ 	terminal->margin_bottom = -1;
+ 	terminal->window = window_create(display);
+ 	terminal->widget = window_frame_create(terminal->window, terminal);
+-	terminal->title = xstrdup("Wayland Terminal");
++	terminal->title = xstrdup(option_title ? option_title : "Wayland Terminal");
+ 	window_set_title(terminal->window, terminal->title);
+ 	window_set_appid(terminal->window,
+ 			 "org.freedesktop.weston.wayland-terminal");
+@@ -3143,6 +3144,7 @@
+ 	{ WESTON_OPTION_STRING, "font", 0, &option_font },
+ 	{ WESTON_OPTION_INTEGER, "font-size", 0, &option_font_size },
+ 	{ WESTON_OPTION_STRING, "shell", 0, &option_shell },
++	{ WESTON_OPTION_STRING, "title", 0, &option_title },
+ };
+ 
+ int main(int argc, char *argv[])
+--- a/clients/meson.build
++++ b/clients/meson.build
+@@ -376,6 +376,7 @@
+ 	)
+ 	env_modmap += 'weston-keyboard=@0@;'.format(exe_keyboard.full_path())
+ 
++	executable('digma-programs', 'digma-programs.c', include_directories: common_inc, dependencies: dep_toytoolkit, install: true)
+ 	executable('digma-controls', 'digma-controls.c', include_directories: common_inc, dependencies: dep_toytoolkit, install: true)
+ 	exe_shell_desktop = executable(
+ 		'weston-desktop-shell',
+--- /dev/null
++++ b/clients/digma-programs.c
+@@ -0,0 +1,279 @@
++#include "config.h"
++#include "window.h"
++#include <libweston/config-parser.h>
++#include <dirent.h>
++#include <fcntl.h>
++#include <sys/file.h>
++#include <linux/input-event-codes.h>
++#include <spawn.h>
++#include <stdbool.h>
++#include <stdlib.h>
++#include <stdio.h>
++#include <string.h>
++#include <sys/wait.h>
++#include <unistd.h>
++#include "shared/helpers.h"
++
++#define APP_DIR "/usr/share/applications/"
++#define FALLBACK "/usr/share/digma/apps/programs.png"
++enum { COLS = 3, PER_PAGE = 9 };
++extern char **environ;
++
++struct entry {
++	char *name, *file;
++	cairo_surface_t *icon;
++};
++struct gallery {
++	struct display *display;
++	struct window *window;
++	struct widget *widget;
++	struct wl_array entries;
++	int page, count, pressed, touch_id;
++	const char *message;
++};
++
++static void
++add_entry(struct gallery *g, const char *filename)
++{
++	char *path, *name = NULL, *icon = NULL, *type = NULL, *binary = NULL;
++	bool hidden, nodisplay;
++	if (asprintf(&path, APP_DIR "%s", filename) < 0)
++		return;
++	struct weston_config *cfg = weston_config_parse(path);
++	if (!cfg) { free(path); return; }
++	struct weston_config_section *s = weston_config_get_section(cfg, "Desktop Entry", NULL, NULL);
++	weston_config_section_get_string(s, "Type", &type, "");
++	weston_config_section_get_bool(s, "Hidden", &hidden, false);
++	weston_config_section_get_bool(s, "NoDisplay", &nodisplay, false);
++	weston_config_section_get_string(s, "TryExec", &binary, NULL);
++	weston_config_section_get_string(s, "Name[ru]", &name, NULL);
++	if (!name)
++		weston_config_section_get_string(s, "Name", &name, NULL);
++	if (name && *name && !strcmp(type, "Application") && !hidden && !nodisplay &&
++	    !(binary && *binary == '/' && access(binary, X_OK))) {
++		weston_config_section_get_string(s, "Icon", &icon, NULL);
++		struct entry *e = wl_array_add(&g->entries, sizeof *e);
++		if (e) {
++			e->name = name;
++			e->file = path;
++			name = path = NULL;
++			e->icon = cairo_image_surface_create_from_png(icon && *icon == '/' ? icon : FALLBACK);
++			if (cairo_surface_status(e->icon) != CAIRO_STATUS_SUCCESS) {
++				cairo_surface_destroy(e->icon);
++				e->icon = cairo_image_surface_create_from_png(FALLBACK);
++			}
++			g->count++;
++		}
++	}
++	free(path); free(name); free(icon); free(type); free(binary);
++	weston_config_destroy(cfg);
++}
++
++static int desktop_file(const struct dirent *e)
++{
++	size_t n = strlen(e->d_name);
++	return n > 8 && !strcmp(e->d_name + n - 8, ".desktop");
++}
++
++static struct rectangle
++tile(struct gallery *g, int i)
++{
++	struct rectangle a;
++	widget_get_allocation(g->widget, &a);
++	int w = (a.width - 40) / COLS, h = (a.height - 44 - (g->count > PER_PAGE ? 48 : 0)) / 3;
++	if (i >= PER_PAGE)
++		return (struct rectangle){ a.x + 12 + (i - PER_PAGE) * (a.width / 2), a.y + a.height - 52, a.width / 2 - 24, 44 };
++	return (struct rectangle){ a.x + 12 + (i % COLS) * (w + 8), a.y + 12 + (i / COLS) * (h + 8), w, h };
++}
++
++static bool visible(struct gallery *g, int i)
++{
++	if (i == PER_PAGE) return g->page > 0;
++	if (i == PER_PAGE + 1) return (g->page + 1) * PER_PAGE < g->count;
++	return g->page * PER_PAGE + i < g->count;
++}
++
++static int hit(struct gallery *g, float x, float y)
++{
++	for (int i = 0; i < PER_PAGE + 2; i++) {
++		struct rectangle r = tile(g, i);
++		if (visible(g, i) && x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height)
++			return i;
++	}
++	return -1;
++}
++
++static void label(cairo_t *cr, const char *s, struct rectangle r, int y)
++{
++	cairo_text_extents_t ext;
++	cairo_set_font_size(cr, 16);
++	cairo_text_extents(cr, s, &ext);
++	if (ext.width > r.width - 8) {
++		cairo_set_font_size(cr, 16 * (r.width - 8) / ext.width);
++		cairo_text_extents(cr, s, &ext);
++	}
++	cairo_set_source_rgb(cr, .94, .96, .99);
++	cairo_move_to(cr, r.x + (r.width - ext.width) / 2 - ext.x_bearing, y);
++	cairo_show_text(cr, s);
++}
++
++static void draw(struct widget *w, void *data)
++{
++	struct gallery *g = data;
++	struct rectangle a;
++	widget_get_allocation(w, &a);
++	cairo_t *cr = widget_cairo_create(w);
++	cairo_rectangle(cr,a.x,a.y,a.width,a.height);
++	cairo_clip(cr);
++	cairo_set_source_rgb(cr, .075, .11, .15);
++	cairo_paint(cr);
++	cairo_select_font_face(cr, "DejaVu Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
++	struct entry *apps = g->entries.data;
++	for (int i = 0; i < PER_PAGE + 2; i++) {
++		if (!visible(g, i)) continue;
++		struct rectangle r = tile(g, i);
++		if (i == g->pressed) cairo_set_source_rgb(cr, .09, .38, .42);
++		else cairo_set_source_rgb(cr, .14, .20, .25);
++		cairo_rectangle(cr, r.x, r.y, r.width, r.height);
++		cairo_fill(cr);
++		if (i >= PER_PAGE) {
++			label(cr, i == PER_PAGE ? "Назад" : "Далее", r, r.y + 28);
++			continue;
++		}
++		struct entry *e = &apps[g->page * PER_PAGE + i];
++		int size = MIN(54, MIN(r.height - 32, r.width - 8));
++		if (size > 0 && cairo_surface_status(e->icon) == CAIRO_STATUS_SUCCESS) {
++			cairo_save(cr);
++			cairo_translate(cr, r.x + (r.width-size)/2, r.y + (r.height-24-size)/2);
++			cairo_scale(cr, (double)size / cairo_image_surface_get_width(e->icon),
++				    (double)size / cairo_image_surface_get_height(e->icon));
++			cairo_set_source_surface(cr,e->icon,0,0);
++			cairo_paint(cr);
++			cairo_restore(cr);
++		}
++		label(cr,e->name,r,r.y+r.height-10);
++	}
++	if (g->message || !g->count)
++		label(cr, g->message ? g->message : "Нет доступных программ", a, a.y + a.height - 3);
++	cairo_destroy(cr);
++}
++
++static void activate(struct gallery *g, int i)
++{
++	if (i < 0 || !visible(g, i)) return;
++	if (i >= PER_PAGE) {
++		g->page += i == PER_PAGE ? -1 : 1;
++	} else {
++		struct entry *e = &((struct entry *)g->entries.data)[g->page * PER_PAGE + i];
++		pid_t child;
++		int status;
++		char *argv[] = {"gio", "launch", e->file, NULL};
++		if (!posix_spawn(&child, "/usr/bin/gio", NULL, NULL, argv, environ) &&
++		    waitpid(child, &status, 0) == child && WIFEXITED(status) && !WEXITSTATUS(status)) {
++			display_exit(g->display);
++			return;
++		}
++		g->message = "Не удалось открыть программу";
++	}
++	widget_schedule_redraw(g->widget);
++}
++
++static void pointer(struct widget *w, struct input *in, uint32_t time, uint32_t button,
++		    enum wl_pointer_button_state state, void *data)
++{
++	struct gallery *g = data;
++	int32_t x,y;
++	if (button != BTN_LEFT || g->touch_id >= 0) return;
++	input_get_position(in,&x,&y);
++	int i = hit(g,x,y);
++	if (state == WL_POINTER_BUTTON_STATE_PRESSED) g->pressed = i;
++	else { if (g->pressed == i) activate(g,i); g->pressed = -1; }
++	widget_schedule_redraw(w);
++}
++
++static void down(struct widget *w, struct input *in, uint32_t serial, uint32_t time,
++		 int32_t id, float x, float y, void *data)
++{
++	struct gallery *g = data;
++	if (g->touch_id >= 0) return;
++	g->touch_id = id;
++	g->pressed = hit(g,x,y);
++	widget_schedule_redraw(w);
++}
++
++static void motion(struct widget *w, struct input *in, uint32_t time, int32_t id,
++		   float x, float y, void *data)
++{
++	struct gallery *g = data;
++	if (id == g->touch_id && g->pressed != hit(g,x,y)) {
++		g->pressed = -1;
++		widget_schedule_redraw(w);
++	}
++}
++
++static void cancel(struct widget *w, struct input *in, void *data)
++{
++	struct gallery *g = data;
++	g->touch_id = g->pressed = -1;
++	widget_schedule_redraw(w);
++}
++
++static void up(struct widget *w, struct input *in, uint32_t serial, uint32_t time,
++	       int32_t id, void *data)
++{
++	struct gallery *g = data;
++	if (id != g->touch_id) return;
++	int selected = g->pressed;
++	cancel(w,in,data);
++	activate(g,selected);
++}
++
++static void close_window(void *data) { display_exit(((struct gallery *)data)->display); }
++
++int main(int argc, char **argv)
++{
++	struct gallery g = { .pressed = -1, .touch_id = -1 };
++	char *lock_path;
++	const char *runtime = getenv("XDG_RUNTIME_DIR");
++	if (!runtime || asprintf(&lock_path, "%s/digma-programs.lock", runtime) < 0)
++		return 1;
++	int lock = open(lock_path, O_CREAT | O_RDWR | O_CLOEXEC, 0600);
++	free(lock_path);
++	if (lock < 0 || flock(lock, LOCK_EX | LOCK_NB) < 0)
++		return 1;
++	wl_array_init(&g.entries);
++	struct dirent **files;
++	int n = scandir(APP_DIR,&files,desktop_file,alphasort);
++	for (int i = 0; i < n; i++) {
++		add_entry(&g,files[i]->d_name);
++		free(files[i]);
++	}
++	if (n >= 0) free(files);
++	g.display = display_create(&argc,argv);
++	if (!g.display) return 1;
++	g.window = window_create(g.display);
++	g.widget = window_frame_create(g.window,&g);
++	window_set_user_data(g.window,&g);
++	window_set_title(g.window,"Программы");
++	window_set_close_handler(g.window,close_window);
++	widget_set_redraw_handler(g.widget,draw);
++	widget_set_touch_down_handler(g.widget,down);
++	widget_set_touch_motion_handler(g.widget,motion);
++	widget_set_touch_cancel_handler(g.widget,cancel);
++	widget_set_touch_up_handler(g.widget,up);
++	widget_set_button_handler(g.widget,pointer);
++	window_schedule_resize(g.window,548,414);
++	display_run(g.display);
++	widget_destroy(g.widget);
++	window_destroy(g.window);
++	display_destroy(g.display);
++	struct entry *e;
++	wl_array_for_each(e,&g.entries) {
++		free(e->name);
++		free(e->file);
++		cairo_surface_destroy(e->icon);
++	}
++	wl_array_release(&g.entries);
++	close(lock);
++	return 0;
++}
