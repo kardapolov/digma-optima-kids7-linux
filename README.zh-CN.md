@@ -76,4 +76,6 @@ printf 'DIGMA-SHELL-OK\n'
 
 ## 许可证与致谢
 
-项目原创代码采用 [MIT 许可证](LICENSE)。Weston 代码片段遵循 [Weston 原有许可条款](docs/COPYING-Weston)。原厂内核、DTB、固件及模块均需在本地提取。测试方法参考了 Denver TAQ-102 项目，分区布局和引脚连接则在 DIGMA 实机上核实。
+项目原创代码采用 [MIT + NO CLAUDE (MITNC-1.0)](LICENSE)。Weston 代码片段遵循 [Weston 原有许可条款](docs/COPYING-Weston)。原厂内核、DTB、固件及模块均需在本地提取。测试方法参考了 Denver TAQ-102 项目，分区布局和引脚连接则在 DIGMA 实机上核实。
+
+此前以 MIT 许可发布的版本仍适用原有条款。[原许可证](https://github.com/kardapolov/digma-optima-kids7-linux/blob/815c2bb5e5cdc2c106fc2c686f66291b85b32622/LICENSE)

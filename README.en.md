@@ -76,4 +76,6 @@ Look for `storagemedia=sd`, `/dev/mmcblk0p1` and `DIGMA-SHELL-OK`. To boot Andro
 
 ## License and credits
 
-Original project code is available under [MIT](LICENSE). Weston excerpts retain the [Weston terms](docs/COPYING-Weston). Extract the factory kernel, DTB, firmware and modules locally. The Denver TAQ-102 project informed the test procedure. Partition geometry and wiring were verified on the DIGMA.
+Original project code is available under [MIT + NO CLAUDE (MITNC-1.0)](LICENSE). Weston excerpts retain the [Weston terms](docs/COPYING-Weston). Extract the factory kernel, DTB, firmware and modules locally. The Denver TAQ-102 project informed the test procedure. Partition geometry and wiring were verified on the DIGMA.
+
+Earlier versions published under MIT remain available under their original terms. [Previous license](https://github.com/kardapolov/digma-optima-kids7-linux/blob/815c2bb5e5cdc2c106fc2c686f66291b85b32622/LICENSE)
